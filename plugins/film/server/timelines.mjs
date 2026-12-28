@@ -80,8 +80,26 @@ export function movedFilmText(text, from, to) {
     const inProject = from ? srcOutOf(src, from) : src;
     return to ? srcInto(inProject, to) : inProject;
   };
-  return rewriteFilmResources(text, moved, css =>
-    css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (_, q, src) => `url(${q}${moved(src)}${q})`));
+  return rewriteFilmResources(text, moved, (/** @type {string} */ css, /** @type {string} */ quote) => movedCss(css, moved, quote));
+}
+
+/**
+ * CSS with each file it names (`url()`, `@import`) named again by `move`. Comments and other quoted text are skipped,
+ * and spacing, casing and quoting left as written; an address that needs quotes now (a timeline's folder has the
+ * spaces of its name) gets `quote`: `&quot;` in a style attribute, `"` in a style element.
+ * @param {string} css @param {(src: string) => string} move @param {string} quote
+ */
+export function movedCss(css, move, quote) {
+  return css.replace(
+    /\/\*.*?\*\/|(@import\s+)(["'])(.*?)\2|(\burl\(\s*)(&quot;|&apos;|&#39;|&#34;|["']?)(.*?)\5(\s*\))|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gis,
+    (all, rule, ruleQuote, path, open, own, url, close) => {
+      if (rule) return rule + ruleQuote + move(path) + ruleQuote;
+      if (!open) return all;
+      const to = move(url);
+      if (to === url) return all;
+      const q = /[\s()'"]/.test(to) ? quote : own;
+      return open + q + to + q + close;
+    });
 }
 
 /**

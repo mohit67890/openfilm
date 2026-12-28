@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
-import { readFilmFile } from '../lib/film-doc.mjs';
+import { lutsOf, readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
 import { locate } from '../lib/shared.mjs';
 import { tellWrites } from 'openfilm/kernel/server/atomic';
@@ -172,6 +172,23 @@ test('made the main one: the two films swap places, files named from where each 
   assert.equal(readFileSync(join(root, '.openfilm', 'settings.json'), 'utf8'), '{"fps":25}\n');
   assert.equal(readFileSync(join(root, v, '.openfilm', 'settings.json'), 'utf8'), '{"fps":30}\n');
   assert.deepEqual((await listTimelines(root)).map((t) => [t.folder, t.name, t.main]), [[v, 'Wide', false], ['', 'Vertical', true]], 'each tab where it was, under its name');
+});
+
+test('a timeline whose name has spaces keeps its colors and its own files as it moves: made the main one, moved back, copied', async () => {
+  const v = await createTimeline(root, { name: 'Clip 1 (b)' });
+  const own = FILM.replace('scenes/title.html', 'graphics/title.html')
+    .replace('src="assets/a.mp4#t=2,8"', 'src="../../assets/a.mp4#t=2,8" style="--of-lut: url(looks/in.ctf) url(&quot;looks/my shot.ctf&quot;); mask: url(&quot;data:image/svg+xml,%3Csvg filter=\'url(#f)\'/%3E&quot;)"');
+  writeFileSync(join(root, v, 'film.html'), own);
+  const luts = (/** @type {string} */ file) => lutsOf(readFilmFile(readFileSync(join(root, file), 'utf8')).value.tracks.flatMap((t) => t.clips).find((c) => c.id === 'a'));
+  await makeMainTimeline(root, v);
+  assert.deepEqual(luts('film.html'), [`${v}/looks/in.ctf`, `${v}/looks/my shot.ctf`]);
+  assert.match(readFileSync(join(root, 'film.html'), 'utf8'), /url\(&quot;data:image\/svg\+xml,%3Csvg filter='url\(#f\)'\/%3E&quot;\)/, 'a picture written in the film stays as it is');
+  await makeMainTimeline(root, v);
+  const back = readFileSync(join(root, v, 'film.html'), 'utf8');
+  assert.deepEqual(luts(`${v}/film.html`), ['looks/in.ctf', 'looks/my shot.ctf']);
+  assert.ok(srcs(back).includes('graphics/title.html'), 'its own page by its own name again, not from the project down');
+  const copy = await createTimeline(root, { name: 'Copy', from: v });
+  assert.deepEqual(luts(`${copy}/film.html`), [`../../${v}/looks/in.ctf`, `../../${v}/looks/my shot.ctf`]);
 });
 
 test('a timeline drawn alone (look, render, its export) is served from the project, whose files it names', async () => {
