@@ -9,9 +9,9 @@
  * unless another is picked. What a conversation's agent changes is set, not looked at (River, 2026-12-08: clicking a
  * tab switches the preview, it does not take the agent's mark along): the project's own until a tab's menu says
  * "Edit this one", and only that (River, 2026-12-08: not a timeline its turn makes or writes, nor one the person
- * makes; one referenced in a message is only referenced). The first
- * tab is the project's own film, so it is the project's cover: another one dragged to the first place swaps films
- * with it (never while an agent's turn runs in the project, which may be writing either film).
+ * makes; one referenced in a message is only referenced). The
+ * project's own film is its cover wherever its tab is: a tab dragged along the row, to the first place too, only
+ * takes another place, and no film is written.
  *
  * The tabs are told to Studio (openfilm/studio setPartTabs), which the app's chat reads too: a turn's footer says which
  * ones it changed. The tabs say what the chat's turns do, from Studio's journal of who wrote what (River, 2026-12-04:
@@ -203,8 +203,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     const group = groupOf.get(projectId);
     return group ? groups.get(group) ?? null : null;
   });
-  /* the project's own film first, whatever order an older Studio kept: it is the project's cover */
-  const list = React.useMemo(() => (kept && kept[0] && !kept[0].main ? [...kept.filter((x) => x.main), ...kept.filter((x) => !x.main)] : kept), [kept]);
+  const list = kept;
   const setList = React.useCallback((next: FilmTimeline[] | null) => { if (next) keepGroup(next); }, []);
   const [menu, setMenu] = React.useState<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
@@ -382,20 +381,18 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     if (!clean || clean === timelineLabel(t, timeline)) return;
     try { setList(await filmApi.renameTimeline(projectId, timeline.folder, clean)); } catch (e) { failed(e); }
   };
-  /* `timeline`'s film made the project's own (the first tab, its cover): the two films swap folders, each tab staying
-     under its name (filmApi.mainTimeline), then the project's own put first. Not while an agent's turn runs: it may be
+  /* `timeline`'s film made the project's own (its cover), for the one that was to be deleted: the two films swap folders,
+     each tab staying where it is under its name (filmApi.mainTimeline). Not while an agent's turn runs: it may be
      writing either film by its path. The film shown is shown on in the folder it went to. Returns the list after. */
-  const makeFirst = async (timeline: FilmTimeline): Promise<FilmTimeline[] | null> => {
+  const makeMain = async (timeline: FilmTimeline): Promise<FilmTimeline[] | null> => {
     if (working) { toast(t('plugin.cut.timelines.busySwap')); return null; }
     const swapped = await filmApi.mainTimeline(projectId, timeline.folder, main.name ? undefined : timelineLabel(t, main));
     /* each conversation's timeline, and its marks, go with the film */
     partsSwapped(main.id, timeline.id, main.id);
-    const order = ['', ...swapped.filter((x) => !x.main).map((x) => x.folder)];
-    const after = await filmApi.orderTimelines(projectId, order);
-    setList(after);
+    setList(swapped);
     if (timeline.id === projectId) void showProjectHere(main.id);
     else if (main.id === projectId) void showProjectHere(timeline.id);
-    return after;
+    return swapped;
   };
   const remove = async (timeline: FilmTimeline) => {
     setDeleting(null);
@@ -407,7 +404,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
         const next = list.find((x) => !x.main);
         if (!next) return;
         if (working) { toast(t('plugin.cut.timelines.busySwap')); return; }
-        const after = await makeFirst(next);
+        const after = await makeMain(next);
         gone = after?.find((x) => x.folder === next.folder) ?? next;
         if (!after) return;
       }
@@ -452,15 +449,12 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
         onSelect: () => { if (deleteAsks()) { setAskAgain(true); setDeleting(timeline); } else void remove(timeline); } },
     ] });
   };
-  /** The tabs in a new order: `folder` put at place `at`, kept for the project. The first place is the project's own
-      film's: one put there takes its place (makeFirst); the first one itself stays first (another is put there). */
+  /** The tabs in a new order: `folder` put at place `at`, kept for the project. */
   const reorder = async (folder: string, at: number) => {
     const from = list.findIndex((x) => x.folder === folder);
     if (from < 0) return;
     const to = Math.max(0, Math.min(list.length - 1, at - (from < at ? 1 : 0)));
     if (to === from) return;
-    if (from === 0) return;
-    if (to === 0) { try { await makeFirst(list[from]!); } catch (e) { failed(e); load(); } return; }
     const next = [...list];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved!);
@@ -541,8 +535,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     </>
   );
   /* the tabs: no ground of their own, square lines between them and under the row (River, 2026-12-02), the one
-     shown in white with its menu, the project's own first; dragged along the row they take another place (the first
-     one's: makeFirst), dragged onto the timeline one goes in as a clip */
+     shown in white with its menu, the project's own first; dragged along the row they take another place, dragged onto the timeline one goes in as a clip */
   /* the conversation's tab scrolled out of the row: its agent's mark at that edge, which brings it back */
   const awayMark = aimBy ? (
     <button type="button" data-timeline-away={away ?? undefined} title={t('plugin.cut.timelines.away').replace('{agent}', aimBy.agent)}
@@ -581,7 +574,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
         const ownWriting = Boolean(aimBy && part?.writers?.some((turn) => turn.conversation === aimBy.conversation));
         return (
           <div key={timeline.folder || 'main'} data-timeline-tab={timeline.folder} data-on={on || undefined} data-main={timeline.main || undefined}
-            /* any moves along the row (to the first place, it becomes the project's own), and one that can go into the
+            /* any moves along the row, and one that can go into the
                timeline shown goes in as a clip when let go there, landing as a file of the media pane does */
             draggable={renaming !== timeline.folder}
             onDragStart={(e) => {
@@ -678,7 +671,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
             ) : (
               /* its name as wide as it is in bold, the one shown's, whichever is shown; a glint sweeps across it while the
                  chat's conversation's agent writes it, as across the chat's line of what it does now (globals.css .text-sweep) */
-              <button type="button" role="tab" aria-selected={on} title={timeline.main ? `${label} · ${t('plugin.cut.timelines.firstHelp')}` : label} onDoubleClick={() => setRenaming(timeline.folder)}
+              <button type="button" role="tab" aria-selected={on} title={label} onDoubleClick={() => setRenaming(timeline.folder)}
                 className="inline-grid max-w-[180px] grid-cols-1 py-1 text-left outline-none focus-visible:underline">
                 <span data-timeline-label={ownWriting ? 'writing' : undefined} className={`col-start-1 row-start-1 min-w-0 truncate ${ownWriting ? 'text-sweep' : ''}`}>{label}</span>
                 <span aria-hidden className="invisible col-start-1 row-start-1 min-w-0 truncate font-semibold">{label}</span>

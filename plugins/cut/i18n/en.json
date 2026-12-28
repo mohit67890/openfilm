@@ -2340,7 +2340,6 @@
     "deleteTitle": "Delete “{name}”?",
     "dontAskAgain": "Don’t ask again",
     "duplicate": "Duplicate",
-    "firstHelp": "The first timeline is the project's cover. Drag another one here to make it first.",
     "full": "A project has 20 timelines at most.",
     "hold": "Edit this one",
     "holdBusy": "{agent} is working; you can switch once it is done",
