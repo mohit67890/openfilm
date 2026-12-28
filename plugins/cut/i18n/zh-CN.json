@@ -2340,7 +2340,6 @@
     "deleteTitle": "删除「{name}」？",
     "dontAskAgain": "下次不再提示",
     "duplicate": "复制",
-    "firstHelp": "第一条是项目的封面。把别的时间线拖到最前面，它就成了第一条。",
     "full": "一个项目最多 20 条时间线。",
     "hold": "改这条",
     "holdBusy": "{agent} 正在运行，做完后才能换",

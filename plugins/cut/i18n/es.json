@@ -2339,7 +2339,6 @@
     "deleteTitle": "¿Eliminar «{name}»?",
     "dontAskAgain": "No volver a preguntar",
     "duplicate": "Duplicar",
-    "firstHelp": "La primera línea de tiempo es la portada del proyecto. Arrastra otra aquí para ponerla primera.",
     "full": "Un proyecto tiene como máximo 20 líneas de tiempo.",
     "hold": "Editar esta",
     "holdBusy": "{agent} está trabajando; podrás cambiarla cuando termine",
