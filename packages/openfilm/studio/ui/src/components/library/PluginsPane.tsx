@@ -481,13 +481,18 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   };
   const related = (items: ReturnType<typeof relatedFor>) => (items.length ? <RelatedList items={items} /> : undefined);
 
+  /* a skill asked for by uid or by the name agents know it by (the chat's); a Community entry names it in lowercase:
+     `skill:webgrs/beat-cut` for WEBGRS/beat-cut */
+  const asked = opened && !opened.startsWith(PLUGIN_PAGE) ? skills.find((k) => k.uid === opened) ?? skills.find((k) => k.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((k) => (k.as ?? k.name) === opened) : undefined;
+  /* one of OpenFilm's own plugins, by its page or, when no skill has that name, by its maker and name as an openfilm://
+     link has it (`openfilm/epidemic-sound`) */
+  const ownPage = !opened || asked ? undefined : opened.startsWith(PLUGIN_PAGE) ? own.find((p) => p.id === opened.slice(PLUGIN_PAGE.length))
+    : own.find((p) => ownShown(p) && `openfilm/${p.id}` === opened.toLowerCase());
   /* the page opened, by its name (the Library's bar shows it after the place) */
   const openedTitle = !opened ? null : opened.startsWith(COLLECTION_PAGE) ? collections.find((c) => c.id === opened.slice(COLLECTION_PAGE.length))?.title ?? null
     : opened.startsWith(EXAMPLE_PAGE) ? examples.find((e) => e.id === opened.slice(EXAMPLE_PAGE.length))?.title ?? null
     : opened.startsWith(PACK_PAGE) ? (() => { const p = (library?.packs ?? []).find((x) => x.id === opened.slice(PACK_PAGE.length)); return p ? nameOf(p.name, lang) : null; })()
-    : opened.startsWith(PLUGIN_PAGE)
-    ? (() => { const p = own.find((x) => x.id === opened.slice(PLUGIN_PAGE.length)); return p ? pluginWords(p).title : null; })()
-    : (() => { const k = skills.find((x) => x.uid === opened) ?? skills.find((x) => x.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((x) => (x.as ?? x.name) === opened); return k ? words(k).title : null; })();
+    : ownPage ? pluginWords(ownPage).title : asked ? words(asked).title : null;
   React.useEffect(() => { onPageTitle?.(openedTitle); }, [openedTitle, onPageTitle]);
   /* a page asked for by its maker and name alone, as an openfilm:// link from openfilm.dev names one (Open in OpenFilm
      says no kind): a film's page when the Community lists a film of that name and no skill has it, among the films */
@@ -502,8 +507,6 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   /* a maker's collection of their films: its films in order, to play one after another */
   if (opened?.startsWith(COLLECTION_PAGE)) return <CollectionPage id={opened.slice(COLLECTION_PAGE.length)} />;
   if (opened?.startsWith(EXAMPLE_PAGE)) return <ExamplePage id={opened.slice(EXAMPLE_PAGE.length)} projectId={projectId} onBack={() => open(null)} />;
-  /* a page: one of OpenFilm's own plugins, or a skill asked for by uid or by the name agents know it by (the chat's) */
-  const ownPage = opened?.startsWith(PLUGIN_PAGE) ? own.find((p) => p.id === opened.slice(PLUGIN_PAGE.length)) : undefined;
   if (ownPage) {
     return <>{consent.dialog}<PluginPage plugin={ownPage} counts={pluginCounts(ownPage)} error={error} onBack={() => open(null)}
       onShow={showEditor(ownPage)}
@@ -511,8 +514,6 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       onGet={ownPage.soon ? undefined : () => turnPlugin(ownPage, true)} onRemove={isInstalled(ownPage) ? () => (isConnector(ownPage) ? dropConnector(ownPage) : dropPlugin(ownPage)) : undefined}
       {...(ownPage.mcpServers && connectorStates ? { connector: { state: isInstalled(ownPage) ? connectorStates.get(connectorIdOf(ownPage)) : undefined, onGet: () => getConnector(ownPage) } } : {})} /></>;
   }
-  /* (a Community entry names it in lowercase: `skill:webgrs/beat-cut` for WEBGRS/beat-cut) */
-  const asked = opened && !opened.startsWith(PLUGIN_PAGE) ? skills.find((k) => k.uid === opened) ?? skills.find((k) => k.uid.toLowerCase() === opened.toLowerCase()) ?? skills.find((k) => (k.as ?? k.name) === opened) : undefined;
   /* one retired and no longer here (moved from, or never had): the one that took its place, said so */
   const instead = !asked && opened && !opened.startsWith(PLUGIN_PAGE) ? replacedWith(opened) : null;
   const page = asked ?? (instead ? skills.find((k) => k.uid === instead) : undefined);

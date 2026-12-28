@@ -615,3 +615,19 @@ test('Community skills opens the catalog from the composer and the skills panel 
     assert.deepEqual(errors, []);
   }
 });
+
+test('a link to one of OpenFilm\'s own plugins opens its page, and a name nobody has opens none', async (t) => {
+  const { page, errors } = await home(t, undefined, () => {
+    if (window.openfilmHost) window.openfilmHost.onCommand = (receive) => { window.studioCommand = receive; };
+  });
+  await page.waitForFunction(() => window.studioCommand);
+  /* as the desktop app sends openfilm://community/<maker>/<name> (apps/desktop/shell/bridge.ts) */
+  const link = (name) => page.evaluate((uid) => window.studioCommand({ type: 'show-examples', open: { kind: 'skill', name: uid } }), name);
+  const about = page.locator('[data-plugin-about]');
+  await link('openfilm/epidemic-sound');
+  await about.waitFor();
+  await page.getByText('Epidemic Sound', { exact: true }).first().waitFor();
+  await link('someone/epidemic-sound');
+  await about.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
