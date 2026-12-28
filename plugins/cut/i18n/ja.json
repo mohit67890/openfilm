@@ -2348,6 +2348,7 @@
     "nameLabel": "タイムライン名",
     "nest": "「{name}」にタイムラインを追加",
     "nestEmpty": "「{name}」にはまだ何もありません。",
+    "nestUnread": "「{name}」を読み込めなかったため、追加しませんでした。",
     "nestedClip": "タイムライン",
     "new": "新しいタイムライン",
     "newBlank": "空のタイムラインを作成",

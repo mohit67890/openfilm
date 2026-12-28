@@ -37,11 +37,11 @@ async function opened(t) {
   const front = page.locator('[data-page-front]');
   await front.locator('[data-timeline-tab="timelines/Two"]').waitFor({ timeout: 45_000 });
   await front.locator('[data-block-id]').first().waitFor({ timeout: 45_000 });
-  return { page, front, films: () => folders.map((folder) => readFileSync(join(root, folder, 'film.html'), 'utf8')) };
+  return { page, front, root, films: () => folders.map((folder) => readFileSync(join(root, folder, 'film.html'), 'utf8')) };
 }
 
-test('the + menu puts another timeline in the one shown, after what is there, but none that holds it', { timeout: 90_000 }, async (t) => {
-  const { page, front, films } = await opened(t);
+test('the + menu puts another timeline in the one shown, after what is there, but none that holds it or is empty', { timeout: 90_000 }, async (t) => {
+  const { page, front, root, films } = await opened(t);
   const before = films();
   const offered = async () => {
     await front.locator('[data-timeline-new] button').click();
@@ -57,6 +57,14 @@ test('the + menu puts another timeline in the one shown, after what is there, bu
   await assert.doesNotReject(async () => { for (let n = 0; films()[0] === before[0]; n++) { if (n > 100) throw new Error('not saved'); await page.waitForTimeout(100); } });
   assert.match(films()[0], /<iframe [^>]*src="timelines\/Clip one\/film\.html[^>]*at="2"/, 'a clip that plays that timeline, at the end');
   assert.deepEqual(films().slice(1), before.slice(1));
+  await page.getByText(/Clip one.*added|added.*Clip one/i).first().waitFor();
+
+  writeFileSync(join(root, 'timelines/Two/film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [] }));
+  const kept = films()[0];
+  await offered();
+  await page.getByRole('menuitem', { name: 'Two', exact: true }).click();
+  await page.getByText('“Two” has nothing in it yet.').waitFor();
+  assert.equal(films()[0], kept);
 
   await front.locator('[data-timeline-tab="timelines/Clip one"]').click();
   await page.locator('[data-page-front] [data-timeline-tab="timelines/Clip one"][data-on]').waitFor();

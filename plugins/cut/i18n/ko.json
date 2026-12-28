@@ -2348,6 +2348,7 @@
     "nameLabel": "타임라인 이름",
     "nest": "‘{name}’에 타임라인 추가",
     "nestEmpty": "‘{name}’에는 아직 아무것도 없어요.",
+    "nestUnread": "‘{name}’을(를) 읽을 수 없어서 추가하지 않았어요.",
     "nestedClip": "타임라인",
     "new": "새 타임라인",
     "newBlank": "빈 타임라인 만들기",

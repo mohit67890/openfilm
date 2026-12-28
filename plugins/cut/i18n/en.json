@@ -2349,6 +2349,7 @@
     "nameLabel": "Timeline name",
     "nest": "Add a timeline to “{name}”",
     "nestEmpty": "“{name}” has nothing in it yet.",
+    "nestUnread": "“{name}” could not be read, so it was not added.",
     "nestedClip": "Timeline",
     "new": "New timeline",
     "newBlank": "New blank timeline",

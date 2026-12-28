@@ -466,12 +466,14 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     const at = boxes.findIndex((b) => x < b.left + b.width / 2);
     return at < 0 ? boxes.length : at;
   };
-  /* another timeline put in the one shown as a clip, where the media pane's "+" puts a file */
+  /* another timeline put in the one shown as a clip, at its end (at the playhead with a track picked, as any file added) */
   const nest = async (timeline: FilmTimeline) => {
     await settleEditors.get(timeline.id)?.();
     const item = await probed(timeline);
-    if (!item?.durationMs) { toast(t('plugin.cut.timelines.nestEmpty').replace('{name}', timelineLabel(t, timeline))); return; }
-    await add(item);
+    /* (an empty film is said to be a millisecond long); it can land where the timeline is not scrolled to */
+    const said = !item ? t('plugin.cut.timelines.nestUnread') : (item.durationMs ?? 0) <= 1 ? t('plugin.cut.timelines.nestEmpty')
+      : await add(item) ? t('plugin.cut.assetDrawer.added') : null;
+    if (said) toast(said.replace('{name}', timelineLabel(t, timeline)));
   };
   const newMenu = (at: HTMLElement) => {
     const box = at.getBoundingClientRect();
