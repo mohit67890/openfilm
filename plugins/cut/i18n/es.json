@@ -2347,6 +2347,8 @@
     "mention": "Citar en el chat",
     "menu": "Opciones de la línea de tiempo",
     "nameLabel": "Nombre de la línea de tiempo",
+    "nest": "Añadir una línea de tiempo a «{name}»",
+    "nestEmpty": "«{name}» aún está vacía.",
     "nestedClip": "Línea de tiempo",
     "new": "Nueva línea de tiempo",
     "newBlank": "Nueva línea de tiempo vacía",

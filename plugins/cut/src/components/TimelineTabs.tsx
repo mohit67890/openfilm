@@ -32,7 +32,7 @@
  * (showProjectHere): the app's tab, its chat and the media library stay the project's.
  *
  * A timeline goes into another as a clip, as a compound clip does (the design's step three): its tab dragged onto the
- * timeline, landing as a file of the media pane does. It plays
+ * timeline, or picked in the `+` menu, landing as a file of the media pane does. It plays
  * that film, so what changes there changes here; double-clicked it is shown. One that holds the timeline shown, at any
  * depth, does not go in (a film in itself never ends).
  */
@@ -195,8 +195,8 @@ export interface Timelines {
   all: ReadonlyArray<{ id: string; label: string }>;
 }
 
-/** The project's timelines for the editor. */
-export function useTimelines(projectId: string, onError: (message: string) => void, settle: () => Promise<void>): Timelines {
+/** The project's timelines for the editor; `add`: a file put on the timeline shown, as the media pane's "+" does. */
+export function useTimelines(projectId: string, onError: (message: string) => void, settle: () => Promise<void>, add: (item: TimelineItem) => Promise<boolean>): Timelines {
   const t = useT();
   /* the group's list, shared by its pages (keepGroup); null until this page's first read */
   const kept = React.useSyncExternalStore(subscribeGroups, () => {
@@ -331,21 +331,22 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   }, [ids, inFront]);
   /** Whether a timeline can go into the one shown: not it, nor one that holds it. */
   const nestable = React.useCallback((timeline: FilmTimeline) => Boolean(list && shown) && !holdsTimeline(list!, timeline.folder, shown!.folder), [list, shown]);
+  /** A timeline as a file the one shown takes, its length as Studio reads it now; null while it cannot be read. */
+  const probed = React.useCallback(async (timeline: FilmTimeline): Promise<TimelineItem | null> => {
+    const src = srcFor(timeline);
+    const probe = await fetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(src)}`).then((r) => (r.ok ? r.json() : null), () => null);
+    return probe && { path: src, name: timelineLabel(t, timeline), kind: 'mg', dir: '', size: 0, mtimeMs: 0, ...factsOfProbe(probe) };
+  }, [projectId, srcFor, t]);
   /* the lengths of those that can go in, asked once each list (Studio keeps a page's facts) */
   React.useEffect(() => {
     if (!list || !shown || list.length < 2) return;
     let live = true;
     for (const timeline of list) {
       if (!nestable(timeline)) continue;
-      const src = srcFor(timeline);
-      void fetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(src)}`).then((r) => (r.ok ? r.json() : null), () => null).then((probe) => {
-        if (!live || !probe) return;
-        const item: TimelineItem = { path: src, name: timelineLabel(t, timeline), kind: 'mg', dir: '', size: 0, mtimeMs: 0, ...factsOfProbe(probe) };
-        setFacts((was) => new Map(was).set(src, item));
-      });
+      void probed(timeline).then((item) => { if (live && item) setFacts((was) => new Map(was).set(item.path, item)); });
     }
     return () => { live = false; };
-  }, [list, shown, projectId, nestable, srcFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, shown, projectId, nestable, probed]); // eslint-disable-line react-hooks/exhaustive-deps
   /* every timeline by id and name, the same array while they stay the same (Export ticks them; its tray follows them) */
   const allKey = list && list.length > 1 ? JSON.stringify(list.map((x) => [x.id, timelineLabel(t, x)])) : '';
   const all = React.useMemo(() => (allKey ? (JSON.parse(allKey) as Array<[string, string]>).map(([id, label]) => ({ id, label })) : []), [allKey]);
@@ -472,14 +473,26 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     const at = boxes.findIndex((b) => x < b.left + b.width / 2);
     return at < 0 ? boxes.length : at;
   };
+  /* another timeline put in the one shown as a clip, where the media pane's "+" puts a file */
+  const nest = async (timeline: FilmTimeline) => {
+    await settleEditors.get(timeline.id)?.();
+    const item = await probed(timeline);
+    if (!item?.durationMs) { toast(t('plugin.cut.timelines.nestEmpty').replace('{name}', timelineLabel(t, timeline))); return; }
+    await add(item);
+  };
   const newMenu = (at: HTMLElement) => {
     const box = at.getBoundingClientRect();
+    const inside = list.filter(nestable);
     const hidden = list.filter((timeline) => timeline.id !== shown.id && closed?.has(timeline.id));
     setMenu({ x: box.left, y: box.bottom + 4, items: [
       { id: 'blank', label: t('plugin.cut.timelines.newBlank'), onSelect: () => void make(null) },
       { id: 'copy', label: t('plugin.cut.timelines.newCopy'), onSelect: () => void make(shown) },
       { id: 'copy-to', label: t('plugin.cut.timelines.copyTo'), onSelect: () => setCopy({ timeline: shown }) },
       { id: 'import', label: t('plugin.cut.timelines.importFrom'), onSelect: () => setCopy({}) },
+      ...(inside.length ? [{
+        id: 'nest', label: t('plugin.cut.timelines.nest').replace('{name}', timelineLabel(t, shown)),
+        submenu: inside.map((timeline) => ({ id: timeline.id, label: timelineLabel(t, timeline), onSelect: () => void nest(timeline).catch(failed) })),
+      }] : []),
       ...(hidden.length ? [{
         id: 'reopen', label: t('plugin.cut.timelines.reopen'),
         submenu: hidden.map((timeline) => ({ id: timeline.id, label: timelineLabel(t, timeline), onSelect: () => reopen(timeline) })),

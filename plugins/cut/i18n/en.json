@@ -2348,6 +2348,8 @@
     "mention": "Reference in chat",
     "menu": "Timeline options",
     "nameLabel": "Timeline name",
+    "nest": "Add a timeline to “{name}”",
+    "nestEmpty": "“{name}” has nothing in it yet.",
     "nestedClip": "Timeline",
     "new": "New timeline",
     "newBlank": "New blank timeline",

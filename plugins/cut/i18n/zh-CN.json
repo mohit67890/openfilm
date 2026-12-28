@@ -2348,6 +2348,8 @@
     "mention": "在对话中引用",
     "menu": "时间线选项",
     "nameLabel": "时间线名称",
+    "nest": "把时间线加入“{name}”",
+    "nestEmpty": "“{name}”里还没有内容。",
     "nestedClip": "时间线",
     "new": "新建时间线",
     "newBlank": "新建空白时间线",
