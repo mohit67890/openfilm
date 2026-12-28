@@ -56,9 +56,10 @@ function tidy(/** @type {string} */ path) {
   return out.join('/');
 }
 
-/** A src as the film in `folder` names it (`assets/a.mp4` → `../../assets/a.mp4`). */
+/** A src as the film in `folder` names it (`assets/a.mp4` → `../../assets/a.mp4`; its own file, `<folder>/a.html` → `a.html`). */
 export function srcInto(/** @type {string} */ src, /** @type {string} */ folder) {
   if (hasScheme(src)) return src;
+  if (src.startsWith(`${folder}/`)) return src.slice(folder.length + 1);
   const up = folder.split('/').filter(Boolean).map(() => '..').join('/');
   return tidy(`${up}/${src}`);
 }

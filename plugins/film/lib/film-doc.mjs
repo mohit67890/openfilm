@@ -1191,7 +1191,8 @@ function markup(text) {
 
 /**
  * Rewrite the raw resource attributes and CSS of a film in document order. Preserve the rest byte for byte,
- * including timestamps, track labels and page overrides (whose URLs resolve against the embedded page).
+ * including timestamps, track labels and page overrides (whose URLs resolve against the embedded page). `css` is given
+ * the CSS and the quote an address in it can take there.
  */
 export function rewriteFilmResources(text, url, css) {
   const marks = markup(text);
@@ -1204,7 +1205,7 @@ export function rewriteFilmResources(text, url, css) {
     if (mark.type !== 'open') continue;
     for (const attr of mark.attrs) {
       if (attr.bare) continue;
-      if (attr.name === 'style') replace(attr.valueStart, attr.valueEnd, css);
+      if (attr.name === 'style') replace(attr.valueStart, attr.valueEnd, (style) => css(style, '&quot;'));
       else if (['src', 'poster', 'href'].includes(attr.name)) replace(attr.valueStart, attr.valueEnd, url);
       else if (attr.name === 'overrides' && attr.value.includes('audioRepair')) {
         let overrides;
@@ -1218,7 +1219,7 @@ export function rewriteFilmResources(text, url, css) {
       }
     }
     const inner = marks[i + 1];
-    if (mark.name === 'style' && inner?.raw) replace(inner.start, inner.end, css);
+    if (mark.name === 'style' && inner?.raw) replace(inner.start, inner.end, (style) => css(style, '"'));
   }
   return out + text.slice(cursor);
 }
