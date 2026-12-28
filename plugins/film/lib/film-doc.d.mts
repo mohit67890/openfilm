@@ -182,7 +182,7 @@ export declare const NOT_UTF8: string;
 /** A film.html from its bytes, read only as strict UTF-8 (`utf8` false: it is in other letters). */
 export declare function readFilmUtf8(bytes: Uint8Array): { text: string; value: FilmDoc | null; doc: FilmDoc | null; problems: string[]; utf8: boolean };
 /** The part of a film.html that is not its tracks: its head (stage, styles, fonts), as text. */
-export declare function rewriteFilmResources(text: string, url: (value: string) => string, css: (value: string) => string): string;
+export declare function rewriteFilmResources(text: string, url: (value: string) => string, css: (value: string, quote: string) => string): string;
 export declare function filmHead(text: string): string;
 /** The film.html that says `value`, written over `before` (what did not change keeps its text). */
 export declare function filmHtml(value: { stage?: { w: number; h: number }; tracks: readonly unknown[] }, before?: string): string;
