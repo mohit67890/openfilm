@@ -3,7 +3,7 @@
  * A project's timelines: cuts of its film side by side, as video editors keep them (a 16:9 one and a 9:16 one, a
  * 15-second teaser, a rough cut kept beside the fine one), all from the project's one library of media.
  *
- *   film.html                     the project's own timeline, its first tab and so its cover (River, 2026-12-04: no
+ *   film.html                     the project's own timeline and its cover, wherever its tab is (River, 2026-12-04: no
  *                                 "main" one to the person; what is exported is the one shown unless another is
  *                                 picked), and what every tool outside the editor reads, as before
  *   timelines/<folder>/film.html  each other one, a film of its own named from there (`../../assets/a.mp4`), as a

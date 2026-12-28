@@ -2329,7 +2329,7 @@
     "all": "All timelines",
     "away": "The timeline {agent} is editing is this way",
     "back": "Back to {from}",
-    "busySwap": "The AI is working on this project. Change the first timeline once this turn is done.",
+    "busySwap": "The AI is working on this project. Delete this timeline once this turn is done.",
     "changedBy": "Conversation {title} changed this timeline",
     "copyName": "{name} copy",
     "defaultName": "Timeline {n}",

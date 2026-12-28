@@ -2328,7 +2328,7 @@
     "all": "Todas las líneas de tiempo",
     "away": "La línea de tiempo que edita {agent} está por aquí",
     "back": "Volver a «{from}»",
-    "busySwap": "La IA está trabajando en este proyecto. Cambia la primera línea de tiempo cuando termine este turno.",
+    "busySwap": "La IA está trabajando en este proyecto. Elimina esta línea de tiempo cuando termine este turno.",
     "changedBy": "La conversación {title} cambió esta línea de tiempo",
     "copyName": "{name} (copia)",
     "defaultName": "Línea de tiempo {n}",
