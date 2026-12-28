@@ -2349,6 +2349,7 @@
     "nameLabel": "Nombre de la línea de tiempo",
     "nest": "Añadir una línea de tiempo a «{name}»",
     "nestEmpty": "«{name}» aún está vacía.",
+    "nestUnread": "No se pudo leer «{name}», así que no se añadió.",
     "nestedClip": "Línea de tiempo",
     "new": "Nueva línea de tiempo",
     "newBlank": "Nueva línea de tiempo vacía",
