@@ -424,7 +424,7 @@ async function usedElsewhere(root, folder) {
     let used = false;
     const see = (/** @type {string} */ src, literal = false) => {
       const at = srcOutOf(literal ? src : decoded(src.replace(/[?#].*$/, '')), other);
-      if (at.startsWith(`${folder}/`) && at !== filmOf(folder)) used = true;
+      if (at.startsWith(`${folder}/`) && at !== filmOf(folder) && existsSync(join(root, at))) used = true;
       return src;
     };
     if (text) rewriteFilmResources(text, (src) => see(src), (css, quote) => movedCss(css, quote, see));
