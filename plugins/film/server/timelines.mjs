@@ -382,15 +382,55 @@ async function remove(root, folder) {
   /* A hidden sibling on the same disk keeps even the timeline's nested parts until the index commits. */
   const dir = join(root, f);
   const aside = tempPath(join(root, TIMELINES, '.deleted'));
-  await whenFree(() => move(dir, aside));
-  try { await writeIndex(root, index); }
-  catch (error) {
-    await whenFree(() => move(aside, dir));
+  /* files in its folder that another film uses (a copy of it, or what was this timeline before it was made the main
+     one) stay where they are: only its film and that film's state go */
+  const goes = await usedElsewhere(root, f) ? [FILM_FILE, '.openfilm'] : null;
+  /** @type {string[]} */
+  const gone = [];
+  const back = async () => {
+    if (!goes) return whenFree(() => move(aside, dir));
+    for (const name of gone) await whenFree(() => move(join(aside, name), join(dir, name)));
+    await removeFile(aside, { recursive: true, force: true });
+  };
+  if (!goes) await whenFree(() => move(dir, aside));
+  try {
+    if (goes) await mkdir(aside);
+    for (const name of goes ?? []) {
+      if (!await stat(join(dir, name)).catch(() => null)) continue;
+      await whenFree(() => move(join(dir, name), join(aside, name)));
+      gone.push(name);
+    }
+    await writeIndex(root, index);
+  } catch (error) {
+    await back();
     throw error;
   }
   forgetPersonEdits(dir);
   await removeFile(aside, { recursive: true, force: true }).catch(cleanupFailed);
   return id;
+}
+
+/**
+ * Whether a film of the project other than the timeline in `folder` names a file that timeline's folder keeps (not its
+ * film: a timeline deleted while it is a clip of another is missing there, as the person is told).
+ * ponytail: the films alone are read; a page of theirs that loads from that folder by itself is not seen.
+ * @param {string} root @param {string} folder
+ */
+async function usedElsewhere(root, folder) {
+  const parts = await readdir(join(root, 'parts')).catch(() => /** @type {string[]} */ ([]));
+  for (const other of ['', ...await timelineFolders(root), ...parts.map((name) => `parts/${name}`)]) {
+    if (other === folder) continue;
+    const text = await readFile(join(root, filmOf(other)), 'utf8').catch(() => '');
+    let used = false;
+    const see = (/** @type {string} */ src, literal = false) => {
+      const at = srcOutOf(literal ? src : decoded(src.replace(/[?#].*$/, '')), other);
+      if (at.startsWith(`${folder}/`) && at !== filmOf(folder)) used = true;
+      return src;
+    };
+    if (text) rewriteFilmResources(text, (src) => see(src), (css, quote) => movedCss(css, quote, see));
+    if (used) return true;
+  }
+  return false;
 }
 
 /** The timelines' tabs in `order` (their folders, '' the main one, which may be moved too). @param {string} root @param {unknown} order */
