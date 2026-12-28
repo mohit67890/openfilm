@@ -24,7 +24,7 @@ function importedText(text, from, media) {
     const file = end === -1 ? url : url.slice(0, end);
     return '../../' + posix.join(media, base, file) + url.slice(file.length);
   };
-  return rewriteFilmResources(text, move, (css, quote) => movedCss(css, move, quote));
+  return rewriteFilmResources(text, move, (/** @type {string} */ css, /** @type {string} */ quote) => movedCss(css, move, quote));
 }
 
 /** A link in the receiving project must never redirect writes into another folder.

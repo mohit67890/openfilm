@@ -80,7 +80,7 @@ export function movedFilmText(text, from, to) {
     const inProject = from ? srcOutOf(src, from) : src;
     return to ? srcInto(inProject, to) : inProject;
   };
-  return rewriteFilmResources(text, moved, (css, quote) => movedCss(css, moved, quote));
+  return rewriteFilmResources(text, moved, (/** @type {string} */ css, /** @type {string} */ quote) => movedCss(css, moved, quote));
 }
 
 /**
