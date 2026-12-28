@@ -208,8 +208,8 @@ export async function listFiles(root) {
         if (media) { folders.push(rel); if (depth < 8) await walk(abs, depth + 1, true, join(logical, entry.name)); }
         /* what was taken from Saved sits as deep as its place in the library and its own folders (saved/Library/sigh/
            scenes/sigh.html): a page there was not listed, so its clip read as missing media though it played (people,
-           2026-12-02) */
-        else if (!SKIP.has(entry.name) && (depth < 3 || ((rel === TAKEN || rel.startsWith(`${TAKEN}/`)) && depth < 8))) await walk(abs, depth + 1, false);
+           2026-12-02); so does what a part of the project keeps (a timeline's compound clip: timelines/One/parts/a) */
+        else if (!SKIP.has(entry.name) && (depth < 3 || ([TAKEN, ...projectParts()].some((deep) => rel === deep || rel.startsWith(`${deep}/`)) && depth < 8))) await walk(abs, depth + 1, false);
         continue;
       }
       if (!info) continue;
