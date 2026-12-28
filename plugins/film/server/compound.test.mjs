@@ -23,6 +23,10 @@ test('a file named from a film in a folder, and back', () => {
   assert.equal(srcInto('https://example.com/a.mp4', 'parts/intro'), 'https://example.com/a.mp4');
 });
 
+test('a source is named alike from any folder as deep: a compound clip is drafted before its folder is known', () => {
+  assert.equal(srcInto('parts/compound/film.html', 'parts/compound'), srcInto('parts/compound/film.html', 'parts/compound-2'));
+});
+
 test('clips made one compound clip: their own film in its folder, one clip where they were', () => {
   const value = film();
   const made = compoundOf(value, ['title', 'a'], ends, 'parts/compound-1');

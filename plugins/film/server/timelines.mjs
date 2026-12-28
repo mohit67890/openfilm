@@ -68,6 +68,29 @@ export function timelineName(name) {
 const folderStem = (name) => name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '') || 'timeline';
 
 /**
+ * CSS with each file it names (`url()`, `@import`) named by `move`; comments and other strings stay as they are. A color
+ * file (`--of-lut`, `literal`) is read by its file's own name, so it is quoted (`quote`: the one that fits there) once
+ * that has a space, a bracket or an apostrophe; any other is an address, in which a folder is escaped (`addressOf`).
+ * @param {string} css @param {string} quote @param {(src: string, literal: boolean) => string} move
+ */
+export function movedCss(css, quote, move) {
+  return css.replace(
+    /\/\*.*?\*\/|(@import\s+)(&quot;|&#34;|&apos;|&#39;|["'])(.*?)\2|(\burl\(\s*)(&quot;|&#34;|&apos;|&#39;|["']?)(.*?)\5(\s*(?<!\\)\))|(&quot;|&#34;|&apos;|&#39;).*?\8|"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/gis,
+    (all, rule, ruleQuote, path, open, own, src, close, _string, offset) => {
+      if (rule) return rule + ruleQuote + move(path, false) + ruleQuote;
+      if (!open) return all;
+      const before = css.slice(Math.max(0, offset - 4000), offset).replace(/&#?\w+;/g, '');
+      const now = move(src, /--of-lut\s*:[^;{}]*$/i.test(before));
+      if (now === src) return all;
+      const plain = now.replace(/\\./g, '');
+      const q = !own ? (/[\s()']/.test(plain) ? quote : '') : /^(?:'|&apos;|&#39;)$/.test(own) && plain.includes("'") ? quote : own;
+      return open + q + now + q + close;
+    });
+}
+/** A folder in an address of CSS: escaped, with nothing left in it that a quote or a bracket there would end. @param {string} folder */
+export const addressOf = (folder) => folder.split('/').map((part) => encodeURIComponent(part).replace(/[()']/g, (c) => `%${c.charCodeAt(0).toString(16)}`)).join('/');
+
+/**
  * A film's text as it reads from another folder of the project: each file it names (src, href, url()) named again from
  * `to` ('' the project's own folder), as it was from `from`. Addresses with a scheme, from the root (`/`) or within the
  * page (`#`) stay as they are.
@@ -75,31 +98,16 @@ const folderStem = (name) => name.replace(/[/\\:*?"<>|\u0000-\u001f]+/g, '-').re
  */
 export function movedFilmText(text, from, to) {
   if (from === to) return text;
-  const moved = (/** @type {string} */ src) => {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#') || !src.trim()) return src;
-    const inProject = from ? srcOutOf(src, from) : src;
-    return to ? srcInto(inProject, to) : inProject;
+  const elsewhere = (/** @type {string} */ src) => /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#') || !src.trim();
+  const moved = (/** @type {string} */ src, /** @type {(folder: string) => string} */ as) => {
+    if (elsewhere(src)) return src;
+    const inProject = srcOutOf(src, as(from)), now = as(to);
+    /* its own file, by its own name again (here, not in srcInto: a compound clip is drafted before its folder is known) */
+    if (now && inProject.startsWith(`${now}/`)) return inProject.slice(now.length + 1);
+    return now ? srcInto(inProject, now) : inProject;
   };
-  return rewriteFilmResources(text, moved, (css, quote) => movedCss(css, moved, quote));
-}
-
-/**
- * CSS with each file it names (`url()`, `@import`) named again by `move`. Comments and other quoted text are skipped,
- * and spacing, casing and quoting left as written; an address that needs quotes now (a timeline's folder has the
- * spaces of its name) gets `quote`: `&quot;` in a style attribute, `"` in a style element.
- * @param {string} css @param {(src: string) => string} move @param {string} quote
- */
-export function movedCss(css, move, quote) {
-  return css.replace(
-    /\/\*.*?\*\/|(@import\s+)(["'])(.*?)\2|(\burl\(\s*)(&quot;|&apos;|&#39;|&#34;|["']?)(.*?)\5(\s*\))|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gis,
-    (all, rule, ruleQuote, path, open, own, url, close) => {
-      if (rule) return rule + ruleQuote + move(path) + ruleQuote;
-      if (!open) return all;
-      const to = move(url);
-      if (to === url) return all;
-      const q = /[\s()'"]/.test(to) ? quote : own;
-      return open + q + to + q + close;
-    });
+  return rewriteFilmResources(text, (src) => moved(src, escaped),
+    (css, quote) => movedCss(css, quote, (src, literal) => moved(src, literal ? (folder) => folder : addressOf)));
 }
 
 /**
@@ -114,7 +122,7 @@ export function swappedFilms(text, folder, a, b) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/') || !path) return whole;
     const at = srcOutOf(decoded(path), folder);
     const to = at === a ? b : at === b ? a : null;
-    return to === null ? whole : `${space}src=${q}${folder ? srcInto(to, folder) : to}${rest}${q}`;
+    return to === null ? whole : `${space}src=${q}${escaped(folder ? srcInto(to, folder) : to)}${rest}${q}`;
   });
 }
 
@@ -136,7 +144,9 @@ async function writeIndex(root, index) {
 
 /** The film of the timeline in `folder` ('' the main one), as the project names it. @param {string} folder */
 const filmOf = (folder) => (folder ? `${folder}/${FILM_FILE}` : FILM_FILE);
-const decoded = (/** @type {string} */ text) => { try { return decodeURI(text); } catch { return text; } };
+/** A timeline's folder has the characters of its name: in an attribute, those an address reads otherwise are escaped. */
+const escaped = (/** @type {string} */ path) => path.replace(/[%#?]/g, encodeURIComponent);
+const decoded = (/** @type {string} */ text) => { try { return decodeURIComponent(text); } catch { return text; } };
 
 /**
  * The timelines a film holds as clips (their folders, '' the main one), from its text; `folder`: where the film is
@@ -159,7 +169,8 @@ export function nestedTimelines(text, folder) {
  * @param {unknown} src @param {string} folder
  */
 export function timelineOfSrc(src, folder) {
-  const path = typeof src === 'string' ? decoded(src.replace(/[#?].*$/, '')) : '';
+  /* as the film's reader gives it: the file's own name, a # or % in it that name's */
+  const path = typeof src === 'string' ? src : '';
   if (!path || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('/')) return null;
   const at = srcOutOf(path, folder);
   if (at === FILM_FILE) return '';
@@ -473,7 +484,8 @@ async function makeMain(root, folder, mainName = '') {
     const base = folder === '' ? mainFinal : folder === f ? otherFinal : before?.toString('utf8');
     if (base === undefined) continue;
     const swapped = swappedFilms(base, folder, FILM_FILE, filmOf(f));
-    if (readFilmFile(base).doc && !readFilmFile(swapped).doc) throw new TimelineError(`making the main one would break ${filmOf(folder)}`, 422);
+    /* the two that move could be read before they were (above), so they must be after */
+    if ((folder === '' || folder === f || readFilmFile(base).doc) && !readFilmFile(swapped).doc) throw new TimelineError(`making the main one would break ${filmOf(folder)}`, 422);
     if (folder === '') mainFinal = swapped;
     else if (folder === f) otherFinal = swapped;
     else if (swapped !== base) extraWrites.push({ path, before, after: Buffer.from(swapped) });

@@ -10,21 +10,22 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile 
 import { cloneFile } from 'openfilm/kernel/server/clone';
 import { FILM_FILE, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { STUDIO_STATE, timelineFiles, timelineFilePath } from './closure.mjs';
-import { TIMELINES, TIMELINES_MAX, TimelineError, movedCss, publishTimeline, timelineEntries, timelineName } from './timelines.mjs';
+import { TIMELINES, TIMELINES_MAX, TimelineError, addressOf, movedCss, publishTimeline, timelineEntries, timelineName } from './timelines.mjs';
 
 /** @param {string} text @param {string} from @param {string} media */
 function importedText(text, from, media) {
   // Move raw references in place. Re-serializing clips can round source times, and overrides'
   // url()s belong to the embedded page rather than the timeline.
-  // The sub-timeline's folder comes from disk and may contain a quote or '#'.
-  const base = from.split('/').map(part => encodeURIComponent(part).replace(/'/g, '%27')).join('/');
-  const move = (/** @type {string} */ url) => {
+  // The sub-timeline's folder comes from disk and may contain a quote or '#'. A color file is read by its own name.
+  const base = addressOf(from);
+  const move = (/** @type {string} */ url, literal = false) => {
     if (!url || /^(?:#|\/|[a-z][a-z\d+.-]*:)/i.test(url)) return url;
-    const end = url.search(/[?#]/);
+    const end = literal ? -1 : url.search(/[?#]/);
     const file = end === -1 ? url : url.slice(0, end);
-    return '../../' + posix.join(media, base, file) + url.slice(file.length);
+    return '../../' + posix.join(media, literal ? from : base, file) + url.slice(file.length);
   };
-  return rewriteFilmResources(text, move, (css, quote) => movedCss(css, move, quote));
+  // Leave comments, spacing, casing and HTML quoting as written.
+  return rewriteFilmResources(text, (url) => move(url), (css, quote) => movedCss(css, quote, move));
 }
 
 /** A link in the receiving project must never redirect writes into another folder.

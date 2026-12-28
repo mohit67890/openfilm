@@ -174,21 +174,46 @@ test('made the main one: the two films swap places, files named from where each 
   assert.deepEqual((await listTimelines(root)).map((t) => [t.folder, t.name, t.main]), [[v, 'Wide', false], ['', 'Vertical', true]], 'each tab where it was, under its name');
 });
 
-test('a timeline whose name has spaces keeps its colors and its own files as it moves: made the main one, moved back, copied', async () => {
-  const v = await createTimeline(root, { name: 'Clip 1 (b)' });
-  const own = FILM.replace('scenes/title.html', 'graphics/title.html')
-    .replace('src="assets/a.mp4#t=2,8"', 'src="../../assets/a.mp4#t=2,8" style="--of-lut: url(looks/in.ctf) url(&quot;looks/my shot.ctf&quot;); mask: url(&quot;data:image/svg+xml,%3Csvg filter=\'url(#f)\'/%3E&quot;)"');
-  writeFileSync(join(root, v, 'film.html'), own);
-  const luts = (/** @type {string} */ file) => lutsOf(readFilmFile(readFileSync(join(root, file), 'utf8')).value.tracks.flatMap((t) => t.clips).find((c) => c.id === 'a'));
-  await makeMainTimeline(root, v);
-  assert.deepEqual(luts('film.html'), [`${v}/looks/in.ctf`, `${v}/looks/my shot.ctf`]);
-  assert.match(readFileSync(join(root, 'film.html'), 'utf8'), /url\(&quot;data:image\/svg\+xml,%3Csvg filter='url\(#f\)'\/%3E&quot;\)/, 'a picture written in the film stays as it is');
-  await makeMainTimeline(root, v);
-  const back = readFileSync(join(root, v, 'film.html'), 'utf8');
-  assert.deepEqual(luts(`${v}/film.html`), ['looks/in.ctf', 'looks/my shot.ctf']);
-  assert.ok(srcs(back).includes('graphics/title.html'), 'its own page by its own name again, not from the project down');
-  const copy = await createTimeline(root, { name: 'Copy', from: v });
-  assert.deepEqual(luts(`${copy}/film.html`), [`../../${v}/looks/in.ctf`, `../../${v}/looks/my shot.ctf`]);
+for (const name of ['Clip 1 (b)', "Bob's cut", 'Take #2', '50% cut', 'Vertical']) {
+  test(`"${name}" keeps its colors and its own files as it moves: made the main one, moved back, copied`, async () => {
+    const v = await createTimeline(root, { name });
+    const own = FILM.replace('scenes/title.html', 'graphics/title.html')
+      .replace('src="assets/a.mp4#t=2,8"', `src="../../assets/a.mp4#t=2,8" style="font-family: &quot;Rock 'n Roll&quot;; --of-lut: url(looks/in.ctf) url(&quot;looks/my shot.ctf&quot;); mask: url(&quot;data:image/svg+xml,%3Csvg filter='url(#f)'/%3E&quot;), url('m.png')"`);
+    writeFileSync(join(root, v, 'film.html'), own);
+    const main = readFileSync(join(root, 'film.html'), 'utf8');
+    const says = (/** @type {string} */ file) => {
+      const film = readFilmFile(readFileSync(join(root, file), 'utf8'));
+      assert.deepEqual(film.problems, []);
+      const clips = film.value.tracks.flatMap((t) => t.clips);
+      return [lutsOf(clips.find((c) => c.id === 'a')), clips.find((c) => c.id === 't').src.replace(/#t=.*/, '')];
+    };
+    await makeMainTimeline(root, v);
+    assert.deepEqual(says('film.html'), [[`${v}/looks/in.ctf`, `${v}/looks/my shot.ctf`], `${v}/graphics/title.html`]);
+    assert.equal(decodeURIComponent(/ url\('([^']*m\.png)'\)/.exec(readFileSync(join(root, 'film.html'), 'utf8'))?.[1] ?? ''), `${v}/m.png`);
+    assert.match(readFileSync(join(root, 'film.html'), 'utf8'), /url\(&quot;data:image\/svg\+xml,%3Csvg filter='url\(#f\)'\/%3E&quot;\)/, 'a picture written in the film stays as it is');
+    await makeMainTimeline(root, v);
+    assert.deepEqual(says(`${v}/film.html`), [['looks/in.ctf', 'looks/my shot.ctf'], 'graphics/title.html'], 'by their own names again');
+    assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), main, 'the main film as it was');
+    const copy = await createTimeline(root, { name: 'Copy', from: v });
+    assert.deepEqual(says(`${copy}/film.html`), [[`../../${v}/looks/in.ctf`, `../../${v}/looks/my shot.ctf`], `../../${v}/graphics/title.html`]);
+  });
+}
+
+test('an address the film writes with escapes, and one never a file, stay right as it moves', () => {
+  const css = (/** @type {string} */ text) => /style="([^"]*)"/.exec(movedFilmText(`<body><section><img id="i" src="a.png" style="${text}"></section></body>`, '', 'timelines/Clip 1'))?.[1];
+  assert.equal(css('mask: url(a\\(1\\).png)'), 'mask: url(../../a\\(1\\).png)');
+  assert.equal(css('mask: url(#own)'), 'mask: url(#own)');
+  assert.equal(movedFilmText('<body><section><img id="i" src="timelines/V//a.png"></section></body>', '', 'timelines/V').includes('src="a.png"'), true);
+});
+
+test('a timeline with # in its name held as a clip is known, and named from where it goes', async () => {
+  const take = await createTimeline(root, { name: 'Take #2' });
+  writeFileSync(join(root, 'film.html'), holding('timelines/Take%20%232/film.html#t=0,8'));
+  assert.deepEqual((await listTimelines(root)).find((t) => t.main).nests, [take]);
+  const wide = await createTimeline(root, { name: 'Wide' });
+  writeFileSync(join(root, wide, 'film.html'), holding('../../film.html#t=0,4'));
+  await makeMainTimeline(root, take);
+  assert.deepEqual((await listTimelines(root)).find((t) => t.folder === wide).nests, [take], 'what was the main film is in its folder now');
 });
 
 test('a timeline drawn alone (look, render, its export) is served from the project, whose files it names', async () => {
