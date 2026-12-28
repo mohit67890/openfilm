@@ -536,7 +536,7 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
     </>
   );
   /* the tabs: no ground of their own, square lines between them and under the row (River, 2026-12-02), the one
-     shown in white with its menu, the project's own first; dragged along the row they take another place, dragged onto the timeline one goes in as a clip */
+     shown in white with its menu; dragged along the row they take another place, dragged onto the timeline one goes in as a clip */
   /* the conversation's tab scrolled out of the row: its agent's mark at that edge, which brings it back */
   const awayMark = aimBy ? (
     <button type="button" data-timeline-away={away ?? undefined} title={t('plugin.cut.timelines.away').replace('{agent}', aimBy.agent)}

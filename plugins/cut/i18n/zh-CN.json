@@ -2329,7 +2329,7 @@
     "all": "全部时间线",
     "away": "{agent} 在改的时间线在这边",
     "back": "回到「{from}」",
-    "busySwap": "AI 正在改这个项目，等这一轮做完再换第一条时间线。",
+    "busySwap": "AI 正在改这个项目，等这一轮做完再删这条时间线。",
     "changedBy": "对话{title}改了这条",
     "copyName": "{name} 副本",
     "defaultName": "时间线{n}",

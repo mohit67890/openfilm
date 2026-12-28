@@ -5,7 +5,7 @@
  * (River, 2026-12-04: how the timeline the AI works on and the one the person switches to go together).
  *
  *   · Each conversation works on one part (`held`), whatever the person looks at: looking is not asking (River,
- *     2026-12-04: the person may browse other timelines while it changes one). It is the project's own (the first tab)
+ *     2026-12-04: the person may browse other timelines while it changes one). It is the project's own
  *     until the person sets another (holdPart, a tab's "Edit this one"), and only that moves it: not a tab clicked, not
  *     a part referenced with @ (only referenced), not a part its turn writes or makes, not one the person makes, and not
  *     while its turn runs (River, 2026-12-08: "the only way to change the timeline the agent picked is Change this one"). A message is for it. The tabs
@@ -228,7 +228,7 @@ export function ownerOfPart(id: string): string | null {
   return null;
 }
 
-/* where a conversation that holds none is: the project's own (the first tab) */
+/* where a conversation that holds none is: the project's own */
 const firstPart = (owner: string, tabs: readonly PartTab[]): string[] => {
   const first = tabs.find((tab) => tab.id === owner) ?? tabs[0];
   return first ? [first.id] : [];
