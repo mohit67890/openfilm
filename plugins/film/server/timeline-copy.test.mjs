@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { tellWrites } from 'openfilm/kernel/server/atomic';
-import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
+import { filmHtml, lutsOf, readFilmFile } from '../lib/film-doc.mjs';
 import { copyTimeline } from './timeline-copy.mjs';
 import { listTimelines, TIMELINES_MAX } from './timelines.mjs';
 import { createExports } from './exports.mjs';
@@ -83,6 +83,18 @@ test('a second project keeps independent media, nested pages and editable state 
       assert.deepEqual(JSON.parse(text(dir, '.openfilm/' + state + '.json')), { state });
   }
   assert.equal(paths.size, 2);
+});
+
+test('a timeline keeps its own color files in another project, whatever its name', async t => {
+  const { source, target } = pair(t);
+  for (const name of ['Clip 1 (b)', "Bob's cut", 'Take #2', '50% cut']) {
+    const from = 'timelines/' + name;
+    put(source, from + '/film.html', film([{ id: 'v', src: 'v.mp4', time: [0, 1], style: '--of-lut: url(looks/in.ctf) url("looks/my shot.ctf")' }]));
+    for (const file of ['v.mp4', 'looks/in.ctf', 'looks/my shot.ctf']) put(source, from + '/' + file, file);
+    const to = await copyTimeline(target, source, from, name);
+    const clip = readFilmFile(text(target, to, 'film.html')).value.tracks[0].clips[0];
+    assert.deepEqual([clip.src, ...lutsOf(clip)].map((file) => text(target, to, file)), ['v.mp4', 'looks/in.ctf', 'looks/my shot.ctf'], name);
+  }
 });
 
 test('missing media, an unsafe folder, a full project or a failed copy never replaces a timeline', async t => {

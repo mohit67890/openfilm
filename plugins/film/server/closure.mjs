@@ -26,7 +26,7 @@
 import { join, posix } from 'node:path';
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { mediaReferences, readableLink, referenceSource } from 'openfilm/kernel/media-links';
-import { FILM_FILE, audioRepairOf, readFilmFile, srcHref } from '../lib/film-doc.mjs';
+import { FILM_FILE, audioRepairOf, lutsOf, readFilmFile, srcHref } from '../lib/film-doc.mjs';
 import { srcOutOf } from './compound.mjs';
 import { AUDIO, VIDEO, isMediaFile, projectFiles } from 'openfilm/kernel/server/folder-files';
 
@@ -172,7 +172,7 @@ function scriptStrings(/** @type {string} */ text) {
 /** What a CSS text names: `url(…)` and `@import "…"`. */
 function cssRefs(/** @type {string} */ text) {
   const out = [];
-  for (const m of text.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) out.push(m[2]);
+  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*))\s*\)/gi)) out.push(m[1] ?? m[2] ?? m[3]);
   for (const m of text.matchAll(/@import\s+(['"])([^'"]+)\1/gi)) out.push(m[2]);
   return out;
 }
@@ -211,10 +211,11 @@ function htmlRefs(/** @type {string} */ text, resourcesOnly = false) {
     for (const a of (tag[1] ?? '').matchAll(/([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
       const name = a[1].toLowerCase();
       let value = a[2] ?? a[3] ?? a[4] ?? '';
+      /* the editor writes a quote in a style as `&quot;` */
+      if (resourcesOnly || name === 'style') value = value.replace(/&(quot|apos|amp|#39|#34);/gi, (_, k) => /^amp$/i.test(k) ? '&' : /^(quot|#34)$/i.test(k) ? '"' : "'");
       if (resourcesOnly) {
         if (!/^(?:src|href|poster|imagesrcset|srcset|style|xlink:href)$/.test(name) && !(name === 'data' && /^<object\b/i.test(tag[0]))) continue;
         if (name === 'href' && /^<a\b/i.test(tag[0])) continue;
-        value = value.replace(/&(quot|apos|amp|#39|#34);/gi, (_, k) => /^amp$/i.test(k) ? '&' : /^(quot|#34)$/i.test(k) ? '"' : "'");
         if (name === 'srcset' || name === 'imagesrcset') {
           for (const m of value.matchAll(SRCSET)) refs.push(m[1]);
           continue;
@@ -390,6 +391,8 @@ export async function filmClosure(view, timelines = [], { includeSiblings = true
       const captions = source(track.captions?.src);
       if (captions) await take(captions, path);
       for (const clip of /** @type {{ src?: unknown, overrides?: unknown }[]} */ (track.clips ?? [])) {
+        /* its color files by their own names, as its own */
+        for (const lut of lutsOf(clip)) { const file = source(lut); if (file) await take(file, path); }
         const file = source(clip?.src);
         if (!file) continue;
         await take(file, path);
@@ -526,11 +529,11 @@ export async function timelineFiles(root, folder) {
     const html = ['html', 'htm', 'svg'].includes(ext);
     const found = html ? htmlRefs(text, true) : null;
     const imports = { ...item.imports, ...found?.imports };
-    const add = (/** @type {string} */ raw, base = here) => {
+    const add = (/** @type {string} */ raw, base = here, literal = false) => {
       const value = raw.trim();
-      if (!value || /^(?:#|data:|about:blank$)/i.test(value)) return;
-      let name = value.replace(/[?#].*$/, '');
-      name = name.replace(/(?:%[0-9a-f]{2})+/gi, m => { try { return decodeURIComponent(m); } catch { return m; } });
+      if (!value || !literal && /^(?:#|data:|about:blank$)/i.test(value)) return;
+      const name = literal ? value : value.replace(/[?#].*$/, '')
+        .replace(/(?:%[0-9a-f]{2})+/gi, m => { try { return decodeURIComponent(m); } catch { return m; } });
       if (/^(?:\/|\.\/)?__film\/[\w./-]+$/.test(name) && !name.split('/').includes('..')) return;
       if (/^(?:\/|[a-z][\w+.-]*:)/i.test(name) || /[\\\0]/.test(name)) throw new Error('Unsupported absolute, remote or dynamic resource in ' + path);
       if (name.split('/').some(part => part.startsWith('.') && part !== '.' && part !== '..')) throw new Error('Private timeline resource in ' + path);
@@ -540,7 +543,8 @@ export async function timelineFiles(root, folder) {
       queue.push({ path: target, page: isPage ? target : page, imports: isPage ? {} : imports });
     };
     const css = (/** @type {string} */ value, base = here) => {
-      const clean = value.replace(/\/\*[\s\S]*?\*\//g, '');
+      /* (a clip's color files are taken from the film as read, by their own names) */
+      const clean = value.replace(/\/\*[\s\S]*?\*\//g, '').replace(posix.basename(path) === FILM_FILE ? /--of-lut\s*:[^;{}]*/gi : /$^/, '');
       if (/--of-cutout-track\s*:/.test(clean)) throw new Error('Remove the unsupported tracked cutout before copying this timeline.');
       for (const match of clean.matchAll(/(?:url\(\s*|@import\s+(?=["']))(?:"([^"]*)"|'([^']*)'|([^'"\s)]+))/gi)) {
         add(match[1] ?? match[2] ?? match[3], base);
@@ -554,6 +558,7 @@ export async function timelineFiles(root, folder) {
       const { value } = readFilmFile(text);
       if (!value) throw new Error('Invalid film: ' + path);
       for (const track of value.tracks ?? []) for (const clip of track.clips ?? []) {
+        for (const lut of lutsOf(clip)) add(lut, here, true);
         const repair = audioRepairOf(clip);
         if (repair) {
           const rel = posix.join(here, repair.src);

@@ -132,6 +132,15 @@ test('a clip\'s file is the film\'s whatever its name holds: quotes, #, ?, %', a
   for (const n of names) assert.ok(closure.has(n), n);
 });
 
+test('a color file whose address is quoted in the film is the film\'s, whatever its folder is called', async () => {
+  const root = folder({
+    'film.html': filmHtml({ stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'v', src: 'v.mp4', style: `--of-lut: url("timelines/Bob's (b)/looks/in.ctf") url(looks/out.ctf)` }] }] }),
+    'v.mp4': '', "timelines/Bob's (b)/looks/in.ctf": '', 'looks/out.ctf': '',
+  });
+  const files = [...(await filmClosure(folderView(root))).keys()];
+  for (const file of ["timelines/Bob's (b)/looks/in.ctf", 'looks/out.ctf']) assert.ok(files.includes(file), file);
+});
+
 test('a folder without film.html holds no film', async () => {
   const root = folder({ 'a.html': 'a' });
   assert.equal((await filmClosure(folderView(root))).size, 0);
