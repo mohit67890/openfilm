@@ -98,6 +98,12 @@ test('a page taken from Saved is listed however deep its place there and its own
   assert.deepEqual(pages.map((p) => p.path), ['a/b/c/page.html', 'saved/Library/sigh/scenes/sigh.html', 'saved/Shelf/Titles/Opening/pages/title.html']);
 });
 
+test('a compound clip a timeline keeps is listed: its clip is not said missing once that film is the project\'s own', async () => {
+  const comp = 'timelines/One/parts/Comp/film.html';
+  put(comp);
+  assert.ok((await listFiles(root)).pages.some((p) => p.path === comp && p.part));
+});
+
 test('an import is streamed under a free name, and a failed one leaves nothing', async () => {
   put('assets/clip.mp4', 'old');
   const { path: landed } = await importFile(root, 'assets/clip.mp4', Readable.from([Buffer.from('new '), Buffer.from('bytes')]));
