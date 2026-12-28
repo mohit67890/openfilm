@@ -216,6 +216,24 @@ test('a timeline with # in its name held as a clip is known, and named from wher
   assert.deepEqual((await listTimelines(root)).find((t) => t.folder === wide).nests, [take], 'what was the main film is in its folder now');
 });
 
+test('a deleted timeline leaves the files another film still uses, and is a timeline no more', async () => {
+  for (const name of ['Clip #1', 'Two']) {
+    const v = await createTimeline(root, { name });
+    writeFileSync(join(root, v, 'film.html'), FILM.replace('scenes/title.html', 'title.html').replace('src="assets/a.mp4#t=2,8"', 'src="../../assets/a.mp4#t=2,8" style="--of-lut: url(looks/in.ctf)"'));
+    mkdirSync(join(root, v, 'looks'));
+    for (const file of ['title.html', 'looks/in.ctf']) writeFileSync(join(root, v, file), file);
+    if (name === 'Two') await createTimeline(root, { name: 'Copy', from: v });
+    /* the first is kept as the project's own film, and what was that one deleted: from the same folder */
+    else await makeMainTimeline(root, v);
+    await deleteTimeline(root, v);
+    assert.ok(!(await listTimelines(root)).some((x) => x.folder === v), 'gone from the tabs');
+    assert.ok(!existsSync(join(root, v, 'film.html')));
+    for (const file of ['title.html', 'looks/in.ctf']) assert.ok(existsSync(join(root, v, file)), `${v}/${file} is still used`);
+  }
+  await deleteTimeline(root, 'timelines/Copy');
+  assert.ok(!existsSync(join(root, 'timelines/Copy')), 'one no other film uses goes whole');
+});
+
 test('a timeline drawn alone (look, render, its export) is served from the project, whose files it names', async () => {
   const v = await createTimeline(root, { name: 'Vertical', from: '' });
   const at = locate(join(root, v));
