@@ -396,7 +396,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     stageControl.current?.flushPending();
     await film.savedRevision();
   }, [film.savedRevision]);
-  const timelinesHere = useTimelines(projectId, showError, settleTimeline);
+  /* a timeline picked in the `+` menu goes on as a file of the media pane does (addMedia, made below) */
+  const addMediaRef = React.useRef<(file: WorkspaceResource) => Promise<boolean>>(async () => false);
+  const addTimeline = React.useCallback((file: WorkspaceResource) => addMediaRef.current(file), []);
+  const timelinesHere = useTimelines(projectId, showError, settleTimeline, addTimeline);
   /* kept in the window behind the timeline shown (a project's timelines: openfilm/studio keepPages), this editor tells
      and takes nothing of the page's (its workbench, the app's commands, its selection for the chat, its wiring) until
      it is in front again; its keys step aside under [inert] */
@@ -2306,6 +2309,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
     return true;
   }, [editModel, edit, canvasFrom, pause, seek, t, toast, sayOtherSounds]);
+  addMediaRef.current = addMedia;
   /*
    * A part of a file of the project's put after what is on the timeline, asked by a page over the film (the Library's):
    * nothing is said here, who asked says it. Answers how it is taken off again: the step undone while it is the last

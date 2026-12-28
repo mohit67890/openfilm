@@ -2347,6 +2347,8 @@
     "mention": "대화에서 참조",
     "menu": "타임라인 옵션",
     "nameLabel": "타임라인 이름",
+    "nest": "‘{name}’에 타임라인 추가",
+    "nestEmpty": "‘{name}’에는 아직 아무것도 없어요.",
     "nestedClip": "타임라인",
     "new": "새 타임라인",
     "newBlank": "빈 타임라인 만들기",
