@@ -78,6 +78,9 @@ export class OpenFile {
     return null;
   }
 
+  /** Changed from outside the editor (a control): one step of its undo. */
+  put(text: string): void { this.model.pushStackElement(); this.#replace(text); this.model.pushStackElement(); }
+
   #take(disk: Disk, show: boolean): void {
     this.#base = disk;
     this.#saved = disk.text.replace(/\r\n|\r|\n/g, this.model.getEOL()).replace(/^\uFEFF/, '');

@@ -19,7 +19,7 @@ addPluginWords('cut', import.meta.glob('../i18n/*.json', { eager: true, import: 
 export { cut, useCut, type CutChange, type CutClip, type CutAudioClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
 
 /* the inspector's own rows and controls, for what a plugin adds inside one of its sections (extend/ `within`) */
-export { Fold, Note, Progress, Segmented, SliderField, ToggleRow, fieldStyles } from './components/inspector-fields';
+export { ColorField, FieldRow, Fold, Note, NumField, Progress, Segmented, SliderField, ToggleRow, fieldStyles } from './components/inspector-fields';
 
 /* the cover design, for another workbench the film is played in (Screening): given the film's own player there (the film
    library's use-film-cover) */

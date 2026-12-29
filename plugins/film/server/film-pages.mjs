@@ -39,6 +39,21 @@ const draftPage = (/** @type {string} */ editorOrigin, /** @type {string} */ inj
   const said = `const tell = (m) => parent.postMessage({ source: 'openfilm-film', ...m }, ${JSON.stringify(editorOrigin)});`;
   const errors = `<script>(() => { ${said}
     addEventListener('error', (e) => { if (e.message) tell({ type: 'draft-error', message: e.message, file: e.filename, line: e.lineno }); });
+    /* which of its words are under a point: the words, and how many of the page's before them say the same */
+    addEventListener('message', (e) => {
+      if (e.origin !== ${JSON.stringify(editorOrigin)} || e.data?.source !== 'openfilm-studio' || e.data.type !== 'draft-at') return;
+      const before = new Map(), nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let found = {};
+      while (nodes.nextNode()) {
+        const text = nodes.currentNode.data.replace(/[ \\t\\r\\n]+/g, ' ').trim(), of = nodes.currentNode.parentElement;
+        if (!text || of.closest('script, style')) continue;
+        const nth = before.get(text) ?? 0, range = document.createRange();
+        before.set(text, nth + 1);
+        range.selectNodeContents(nodes.currentNode);
+        if (of.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && [...range.getClientRects()].some((r) => e.data.x >= r.left && e.data.x <= r.right && e.data.y >= r.top && e.data.y <= r.bottom)) found = { text, nth };
+      }
+      tell({ type: 'draft-word', ...found });
+    });
     addEventListener('unhandledrejection', (e) => tell({ type: 'draft-error', message: String(e.reason?.message ?? e.reason), stack: String(e.reason?.stack ?? '') }));
   })();</script>`;
   /* in a script, a text with `<` in it could end the script */

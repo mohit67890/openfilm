@@ -1,6 +1,6 @@
 {
-  "title": "Código",
-  "menu": "Editar código",
+  "title": "Gráfico",
+  "menu": "Editar gráfico",
   "save": "Guardar",
   "saving": "Guardando…",
   "unsaved": "Sin guardar: la película aún muestra la versión anterior",
@@ -17,5 +17,15 @@
   "theirs": "Cargar esa versión",
   "mine": "Conservar la mía",
   "onPicture": "Los cambios hechos sobre la imagen se guardan en la película y se aplican sobre este código.",
-  "unread": "No se pudo leer este archivo."
+  "unread": "No se pudo leer este archivo.",
+  "view": "Cómo editarlo",
+  "controls": "Controles",
+  "code": "Código",
+  "words": "Texto",
+  "colors": "Colores",
+  "color": "Color",
+  "times": "Cuándo aparece cada cosa",
+  "numbers": "Números",
+  "playhead": "Poner en el cabezal",
+  "nothing": "No hay nada en el archivo de este gráfico que se pueda cambiar aquí. Sus textos y colores pueden estar en un script que carga: mira Código."
 }
