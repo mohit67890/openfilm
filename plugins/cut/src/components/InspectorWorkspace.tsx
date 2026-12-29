@@ -139,6 +139,7 @@ export function InspectorWorkspace({ kind, children, label }: {
   return (
     <InspectorWorkspaceContext.Provider value={context}>
       <div className={`${styles.skin} ${styles.workspace}`} data-inspector-workspace role={label ? 'region' : undefined} aria-label={label}>
+        {kind === 'layer' ? <RowsAdded id="part" /> : null}
         {tabs.length > 1 ? (
           <div className={`${styles.tabs} ${tabs.length < 5 ? styles.few : ''}`} role="tablist" aria-label={t('plugin.cut.inspector.workspace.categories')}
             onKeyDown={(event) => alongTabs(event, tabs.length, tabs.indexOf(active), (index) => choose(tabs[index]!))}>

@@ -15,7 +15,7 @@ import {
   useFrame, useKeyHint, useLanguage, useLibraryIndex, useMediaImages, usePageInFront, usePluginsOn, usePublishWiring, useRecorder, useSteady, useT,
 } from 'openfilm/studio/react';
 import { useCutHand, type CutHand } from '../editor/use-cut-hand';
-import { cut, laneHeight, publishCut, showSection, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutState } from '../extend';
+import { cut, laneHeight, publishCut, showSection, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutPart, type CutState } from '../extend';
 import { audioClips, audioDraftOf } from '../extend/audio';
 import { audioRepairOf, FilmFullscreenBar, useFullscreenKeys } from '@openfilm/film/page';
 import { PluginBoundary } from '../extend/boundary';
@@ -1322,15 +1322,22 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }), [motionOfBlock]);
   /* ── what other plugins read of Cut and add to it (extend/: its plug-in points), each drawn while its plugin is on ── */
   const pluginsOn = usePluginsOn(projectId);
-  const cutClips = React.useMemo<CutClip[]>(() => selectedClips.flatMap((b) => {
+  const cutClipOf = React.useCallback((b: TimelineBlock): CutClip[] => {
     const clip = b.clipId ? filmClipById.get(b.clipId) : undefined;
     const kind = clip ? (clip.sound ? 'sound' : filmSrcKind(clip.src)) : null;
     return clip && kind ? [{ id: clip.id, kind, src: clip.src, startMs: b.startMs, endMs: b.endMs }] : [];
-  }), [selectedClips, filmClipById]);
+  }, [filmClipById]);
+  const cutClips = React.useMemo<CutClip[]>(() => selectedClips.flatMap(cutClipOf), [selectedClips, cutClipOf]);
+  /* a part of a page picked on the picture, with its clip */
+  const partLoc = stageElement && stageElement.kind !== 'clip' ? stageElement.loc : null, partClip = partLoc ? stageElement?.clipId : undefined;
+  const cutPart = React.useMemo<CutPart | null>(() => {
+    const block = partClip ? timelineTracks.flatMap((tr) => tr.blocks).find((b) => b.clipId === partClip) : undefined, clip = block && cutClipOf(block)[0];
+    return clip && partLoc ? { clip, loc: partLoc } : null;
+  }, [partClip, partLoc, timelineTracks, cutClipOf]);
   const cutAudio = React.useMemo(() => audioClips(baseTracks), [baseTracks]);
   const cutState = React.useMemo<CutState>(() => ({
-    projectId, clips: cutClips, audio: cutAudio, film: film.film ?? null, timeMs, playing: playbackActive, fps: Math.max(1, projectFps),
-  }), [projectId, cutClips, cutAudio, film.film, timeMs, playbackActive, projectFps]);
+    projectId, clips: cutClips, part: cutPart, audio: cutAudio, film: film.film ?? null, timeMs, playing: playbackActive, fps: Math.max(1, projectFps),
+  }), [projectId, cutClips, cutPart, cutAudio, film.film, timeMs, playbackActive, projectFps]);
   const cutEdit = React.useCallback(async (changes: readonly CutChange[], files?: readonly CutFile[]): Promise<string | null> => {
     const places = new Map(blocksRef.current.map((b) => [b.clipId, b.loc]));
     const asked = changes.map((c) => ({ loc: places.get(c.clip), prop: c.prop, value: c.value }));
@@ -1358,6 +1365,13 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const cutPreview = React.useCallback((clip: string, draft: CutDraft | null) => {
     void preview.current?.stage?.('grade', { id: clip, draft: draft ? draftOf({ styles: [{ id: clip, style: draft.style }], files: [...draft.files ?? []] }, clip) : null });
   }, []);
+  const cutPick = React.useCallback((clip: string, loc?: string) => {
+    const clipLoc = blocksRef.current.find((b) => b.clipId === clip)?.loc;
+    if (clipLoc) setStageSelectRequest((cur) => ({ layers: loc ? [{ loc, clipLoc }] : [], clipLocs: loc ? [] : [clipLoc], ...(loc ? { soon: true } : {}), seq: (cur?.seq ?? 0) + 1 }));
+  }, []);
+  const cutTweak = React.useCallback((clip: string, at: string, style: Readonly<Record<string, string>> | null) => {
+    void preview.current?.stage?.(style ? 'tweak' : 'release', { clip, ...(style ? { at, patch: { style } } : {}) });
+  }, []);
   const cutPreviewAudio = React.useCallback((changes: readonly CutChange[] | null) => {
     player.current.previewAudio(audioDraftOf(changes));
   }, []);
@@ -1369,24 +1383,24 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [startPlayback, stopShuttle]);
   /* what other plugins read of Cut and how they edit and seek: the timeline in front's (lib/page-front) */
   React.useEffect(() => {
-    if (inFront) publishCut(cutState, { edit: cutEdit, seek, preview: cutPreview, previewAudio: cutPreviewAudio, play: cutPlay, pause });
+    if (inFront) publishCut(cutState, { edit: cutEdit, seek, preview: cutPreview, previewAudio: cutPreviewAudio, play: cutPlay, pause, pick: cutPick, tweak: cutTweak });
     else player.current.previewAudio(null);
-  }, [cutState, cutEdit, seek, cutPreview, cutPreviewAudio, cutPlay, pause, inFront]);
+  }, [cutState, cutEdit, seek, cutPreview, cutPreviewAudio, cutPlay, pause, cutPick, cutTweak, inFront]);
   React.useEffect(() => () => { if (inFrontRef.current) publishCut(null, null); }, []);
   const cutLanguage = useLanguage();
   const sectionsAdded = useAdded(cut.inspector, pluginsOn);
   const { addedTabs, addedRows } = React.useMemo(() => {
     const addedTabs: AddedTab[] = [], addedRows: AddedRows[] = [];
-    for (const s of sectionsAdded.filter((one) => showSection(one, cutClips))) {
+    for (const s of sectionsAdded.filter((one) => showSection(one, one.within === 'part' ? (cutPart ? [cutPart.clip] : []) : cutClips))) {
       const key = `${s.plugin}:${s.id}`, content = <PluginBoundary plugin={s.plugin}><s.Section cut={cutState} /></PluginBoundary>;
       if (s.within) addedRows.push({ key, within: s.within, content }); else addedTabs.push({ key, label: wordsIn(s.title, cutLanguage), content });
     }
     return { addedTabs, addedRows };
-  }, [sectionsAdded, cutClips, cutState, cutLanguage]);
+  }, [sectionsAdded, cutClips, cutPart, cutState, cutLanguage]);
   const lanesAdded = useAdded(cut.lanes, pluginsOn);
-  /* rows plugins added under the track of the one clip in hand */
+  /* rows plugins added under the track of the one clip in hand, or the one a part of is */
   const clipLanes = React.useMemo<ClipLanes | null>(() => {
-    const clip = cutClips.length === 1 ? cutClips[0]! : null;
+    const clip = cutClips.length === 1 ? cutClips[0]! : cutPart?.clip ?? null;
     const lanes = clip ? lanesAdded.filter((l) => { try { return l.when ? l.when(clip) : true; } catch { return false; } }) : [];
     if (!clip || !lanes.length) return null;
     return {
@@ -1407,7 +1421,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         </div>
       ),
     };
-  }, [cutClips, lanesAdded, cutState]);
+  }, [cutClips, cutPart, lanesAdded, cutState]);
   /** An edit the timeline planned (lib/timeline-edit), as it planned it: one write, one undo step. */
   /* a template's clip made longer or shorter on the timeline: its film retimed first (set where its films are read) */
   const retimeRef = React.useRef<(ops: Op[]) => Promise<Op[]>>(async (ops) => ops);

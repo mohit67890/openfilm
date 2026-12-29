@@ -10,18 +10,22 @@ import { startStudio } from 'openfilm/server';
 
 const GRAPHIC = `<!doctype html>
 <link rel="stylesheet" href="look.css">
-<p id="word" data-at="1.5" style="color: #abcdef">First</p>
+<style>:root { --ink: #abcdef } p { color: var(--ink) }</style>
+<p id="word" data-at="1.5">First</p><p id="next">Then</p>
 <script type="module">
+const FADE = [2.2, 2.4], word = document.querySelector('#word'), next = document.querySelector('#next');
 window.film = {
   width: 640, height: 360, duration: 4,
   frame(t) {
     document.body.dataset.t = t.toFixed(1);
+    word.style.opacity = t < word.dataset.at ? 0 : 1;
+    next.style.opacity = Math.min(1, Math.max(0, (t - FADE[0]) / (FADE[1] - FADE[0])));
   },
 };
 </script>
 `;
 
-test("a graphic's controls and its code: drawn as it is changed, saved into the film as one step, an error at its line", { timeout: 90_000 }, async () => {
+test("a graphic's parts, on the timeline, the picture and beside it, and its code: each change saved into the film as one step", { timeout: 90_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-code-tab-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -58,43 +62,79 @@ test("a graphic's controls and its code: drawn as it is changed, saved into the 
       await code.locator('.find-widget.visible').waitFor({ state: 'detached' });
       await page.keyboard.insertText(text);
     };
+    const undo = page.getByRole('button', { name: /^Undo/ }).first();
+    const until = async (text, why) => { for (let i = 0; await readFile(file, 'utf8') !== text; i++) { assert.ok(i < 100, `${why}: ${await readFile(file, 'utf8')}`); await page.waitForTimeout(100); } };
+    const film = page.frameLocator('[data-page-front] [data-viewer-picture] iframe[title="film"]:not([data-loading])').frameLocator('iframe[src*="word.html"]');
+    const at = () => page.locator('[data-page-front] [role="slider"][aria-label="Drag the playhead"]').getAttribute('aria-valuenow').then(Number);
+
+    /* a bar for each thing on it: clicked, the film goes to it and it is in hand on the picture, with when it comes and goes */
+    const bar = (label) => page.locator(`[data-parts-lane] [data-part="${label}"]`), times = page.locator('[data-part-times]');
+    await bar('Then').click();
+    await times.locator('[data-part-time="from"] input').waitFor();
+    assert.ok(await at() > 2200, `the film is where it is on screen: ${await at()}`);
+    await page.locator('[data-parts-lane] [data-part="Then"][aria-pressed="true"]').waitFor();
+    const appears = times.getByRole('textbox', { name: 'Appears' });
+    assert.equal(await appears.inputValue(), '00:00:02:07');
+    await appears.fill('00:00:02:16');
+    await appears.press('Enter');
+    await until(GRAPHIC.replace('[2.2, 2.4]', '[2.5, 2.7]'), 'its fade is as long as it was, later');
+    await undo.click();
+    await until(GRAPHIC, "the film's undo takes it back");
+    await page.locator('[data-part-note="to"]', { hasText: 'There to the graphic’s end' }).waitFor();
+
+    /* an end dragged; it is still in hand after, and set to the playhead from there */
+    await bar('First').click();
+    const end = page.locator('[data-parts-lane] > div', { has: page.locator('[data-part="First"]') }).locator('[data-side="from"]');
+    await end.waitFor();
+    const whole = await bar('First').boundingBox(), grip = await end.boundingBox();
+    await page.mouse.move(grip.x + 4, grip.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 4 + whole.width / 6, grip.y + 8, { steps: 4 });
+    await page.mouse.move(grip.x + 4 + whole.width / 3, grip.y + 8, { steps: 4 });
+    assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'dragging writes nothing');
+    await page.mouse.up();
+    await until(GRAPHIC.replace('data-at="1.5"', 'data-at="2"'), 'the end dragged half a second on');
+    await undo.click();
+    await until(GRAPHIC, 'undone');
+    const now = Math.round(await at() / 10) / 100;
+    await times.getByRole('button', { name: 'Appears: Set to the playhead' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-code-scan]') === null);
+    for (let i = 0; await readFile(file, 'utf8') === GRAPHIC; i++) { assert.ok(i < 100); await page.waitForTimeout(50); }
+    assert.ok(Math.abs(Number(/data-at="([\d.]+)"/.exec(await readFile(file, 'utf8'))[1]) - now) < .05, 'come at the playhead');
+    await undo.click();
+    await until(GRAPHIC, 'undone');
+
+    /* the whole graphic's colors: on the film as they are picked, kept when let go */
+    await times.getByRole('button', { name: 'All of word' }).click();
+    await page.getByRole('tab', { name: 'Graphic' }).click();
+    assert.deepEqual(await page.getByRole('list', { name: 'Parts' }).getByRole('button').allInnerTexts().then((all) => all.map((one) => one.split('\n')[0])), ['First', 'Then']);
+    const ink = () => film.locator('#word').evaluate((e) => getComputedStyle(e).color), first = await ink();
+    await page.getByRole('button', { name: 'Ink', exact: true }).click();
+    const picker = await page.locator('[data-color-picker] .cursor-crosshair').boundingBox();
+    await page.mouse.move(picker.x + picker.width / 2, picker.y + picker.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(picker.x + picker.width - 4, picker.y + 4, { steps: 4 });
+    for (let i = 0; await ink() === first; i++) { assert.ok(i < 40, 'seen on the film while it is dragged'); await page.waitForTimeout(50); }
+    assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'not kept yet');
+    await page.mouse.up();
+    for (let i = 0; await readFile(file, 'utf8') === GRAPHIC; i++) { assert.ok(i < 100, 'kept when let go'); await page.waitForTimeout(50); }
+    assert.equal((await readFile(file, 'utf8')).replace(/--ink: #[0-9a-f]{6} /, '--ink: #abcdef '), GRAPHIC);
+    await page.getByRole('button', { name: 'Close' }).click();
+    await undo.click();
+    await until(GRAPHIC, 'undone');
+    for (let i = 0; await ink() !== first; i++) { assert.ok(i < 100, `the film has its own color again: ${await ink()}`); await page.waitForTimeout(50); }
+
+    await page.getByRole('radio', { name: 'Code', exact: true }).click();
     await drawn.locator('#word', { hasText: 'First' }).waitFor();
     assert.equal(await drawn.locator('#word').evaluate((e) => getComputedStyle(e).fontSize), '64px', 'what the page names beside it is found');
     await page.getByRole('slider', { name: 'Position in the graphic' }).fill('2000');
     await drawn.locator('body[data-t="2.0"]').waitFor();
-
-    /* its controls: words clicked on are in hand below, shown as typed and kept with Enter, each change one undo */
-    const undo = page.getByRole('button', { name: /^Undo/ }).first();
-    const until = async (text, why) => { for (let i = 0; await readFile(file, 'utf8') !== text; i++) { assert.ok(i < 100, why); await page.waitForTimeout(100); } };
-    const box = await drawn.locator('#word').boundingBox();
-    await page.mouse.click(box.x + 12, box.y + box.height / 2);
-    const words = page.locator('[data-code-words]:focus');
-    await words.waitFor();
-    assert.equal(await words.inputValue(), 'First');
-    await words.fill('Mine & yours');
-    await drawn.locator('#word', { hasText: 'Mine & yours' }).waitFor();
-    assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'typing writes nothing');
-    await words.press('Enter');
-    await until(GRAPHIC.replace('First', 'Mine &amp; yours'), 'kept with Enter');
-    await undo.click();
-    await until(GRAPHIC, "the film's undo takes it back");
-    /* right after an undo, and one right after the other: each is made in the file as it is by then */
-    await page.getByRole('textbox', { name: 'Color', exact: true }).fill('00ff00');
-    await page.keyboard.press('Enter');
-    await page.getByRole('button', { name: 'First: Set to the playhead' }).click();
-    await until(GRAPHIC.replace('#abcdef', '#00ff00').replace('data-at="1.5"', 'data-at="2"'), 'both are kept');
-    await undo.click();
-    await undo.click();
-    await until(GRAPHIC, 'two undos');
-
-    await page.getByRole('radio', { name: 'Code', exact: true }).click();
-    await type('First', 'Second');
+    await type('>First', '>Second');
     await drawn.locator('#word', { hasText: 'Second' }).waitFor();
     assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'typing writes nothing');
     await page.keyboard.press('ControlOrMeta+s');
     await page.locator('[data-code-unsaved]').waitFor({ state: 'detached' });
     assert.equal(await readFile(file, 'utf8'), GRAPHIC.replace('First', 'Second'));
-    const film = page.frameLocator('[data-page-front] [data-viewer-picture] iframe[title="film"]:not([data-loading])').frameLocator('iframe[src*="word.html"]');
     await film.locator('#word', { hasText: 'Second' }).waitFor({ state: 'attached' });
     await undo.click();
     await drawn.locator('#word', { hasText: 'First' }).waitFor();
@@ -102,7 +142,7 @@ test("a graphic's controls and its code: drawn as it is changed, saved into the 
 
     await type('document.body.dataset.t =', 'nothing.here =');
     const problem = page.locator('[data-code-problem]');
-    await problem.filter({ hasText: 'Line 8: nothing is not defined' }).waitFor();
+    await problem.filter({ hasText: 'Line 10: nothing is not defined' }).waitFor();
     assert.equal(await drawn.locator('#word').innerText(), 'First', 'the last picture that could be drawn stays');
 
     /* changed by someone else over what is typed: neither is lost, and which stays is asked */

@@ -71,6 +71,25 @@ test('Cut tells the plugins that read it what it has, only when that changes, an
   stop();
 });
 
+test('a part of a page taken in hand is told, asked for by a plugin, and shown changed before it is kept', () => {
+  const clip = { id: 'a', kind: 'page' as const, src: 'graphics/a.html', startMs: 0, endMs: 2000 };
+  const state: CutState = { projectId: 'p1', clips: [], audio: [], playing: false, film: null, timeMs: 0, fps: 30 };
+  const asked: unknown[][] = [];
+  const api = { edit: async () => null, seek: () => {}, pick: (...of: unknown[]) => { asked.push(['pick', ...of]); }, tweak: (...of: unknown[]) => { asked.push(['tweak', ...of]); } };
+  publishCut(state, api);
+  let heard = 0;
+  const stop = cut.subscribe(() => { heard += 1; });
+  publishCut({ ...state, part: { clip, loc: '#word' } }, api);
+  assert.equal(heard, 1);
+  assert.deepEqual([cut.state()!.part!.clip.id, cut.state()!.part!.loc], ['a', '#word']);
+  cut.pick('a', '#word');
+  cut.tweak('a', ':root', { '--gold': '#fff' });
+  cut.tweak('a', ':root', null);
+  assert.deepEqual(asked, [['pick', 'a', '#word'], ['tweak', 'a', ':root', { '--gold': '#fff' }], ['tweak', 'a', ':root', null]]);
+  stop();
+  publishCut(null, null);
+});
+
 test('a change writes the files beside film.html it names in the same step, and a clip is shown as a draft would grade it', async () => {
   const state: CutState = { projectId: 'p1', clips: [{ id: 'a', kind: 'video', src: 'assets/a.mp4', startMs: 0, endMs: 2000 }], audio: [], playing: false, film: null, timeMs: 0, fps: 30 };
   const asked: [unknown, readonly CutFile[] | undefined][] = [];

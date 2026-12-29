@@ -87,6 +87,8 @@ const NO_GUIDES: readonly MgGuide[] = [];
  * write took back what the menu showed.
  */
 const inspectorKey = (target: EventTarget | null): boolean => Boolean((target as Element | null)?.closest?.('[data-film-inspector], [role="listbox"], [role="menu"]'));
+/** How long a layer asked for along with a seek to it is waited for (its page loads when the playhead is near). */
+const PICK_SOON_MS = 4000;
 /** A selected layer lost in a redraw is let go after this long without finding it again. */
 const LOST_PICK_GRACE_MS = 1200;
 /** The selection is measured again each time the playhead enters another half second. */
@@ -229,8 +231,8 @@ export interface FilmStageControl {
   placeLayers(to: { x?: number; y?: number; w?: number; h?: number }): void;
 }
 
-/** Layers to select on the picture, asked from elsewhere (see FilmStageSelectProps.selectRequest). */
-export interface FilmStageSelectRequest { layers: readonly { loc: string; clipLoc?: string }[]; clipLocs?: readonly string[]; toggle?: boolean; seq: number }
+/** Layers to select on the picture, asked from elsewhere (see FilmStageSelectProps.selectRequest). `soon`: along with a seek to them, so waited for. */
+export interface FilmStageSelectRequest { layers: readonly { loc: string; clipLoc?: string }[]; clipLocs?: readonly string[]; toggle?: boolean; soon?: boolean; seq: number }
 
 /** One thing in hand on the picture, for a reference: what it is, and its box (stage px) when it is a layer. */
 export interface StagePick { element: StageElement; box: StageBox | null }
@@ -1509,6 +1511,10 @@ function FilmStageSelectImpl({
         || el?.closest('[role="separator"]')
         || el?.closest('[role="listbox"]')
         || el?.closest('[data-popover-panel]')
+        /* rows a plugin draws under the clip a layer in hand is of are about that layer (extend/ `cut.lanes`) */
+        || el?.closest('[data-clip-lanes]')
+        /* the playhead moved or the film played, to look at what is in hand at another moment; a change of it undone */
+        || el?.closest('[data-keep-pick]')
       ) return;
       if (el?.closest('[data-timeline]') && !multiRef.current && (!pickedRef.current?.element || pickedRef.current.element.kind === 'clip')) return;
       /* Layers owns its click selection, including the combination of clips and their layers. */
@@ -1730,16 +1736,24 @@ function FilmStageSelectImpl({
   const requestSeq = selectRequest?.seq;
   React.useEffect(() => {
     if (!selectRequest) return;
+    const token = ++pressSeq.current;
+    /* asked along with a seek there: its page may be on its way to the picture */
+    const find = async (ref: { clip: string; loc: string; any: boolean }) => {
+      for (const until = performance.now() + (selectRequest.soon ? PICK_SOON_MS : 0); ;) {
+        const layer = await ask<StageLayer>('layer', ref);
+        if (layer || token !== pressSeq.current || performance.now() >= until) return layer;
+        await new Promise((go) => window.setTimeout(go, 60));
+      }
+    };
     const asked = selectRequest.layers.map(({ loc, clipLoc: own }) => {
       const clipLoc = own ?? pickedRef.current?.element?.clipLoc;
       const at = clipLoc ? parseFilmDocLoc(clipLoc) : null;
       const clipId = at ? doc.tracks[at.track]?.clips[at.clip]?.id : pickedRef.current?.layer?.clip;
-      return clipId ? ask<StageLayer>('layer', { clip: clipId, loc, any: true }) : Promise.resolve(null);
+      return clipId ? find({ clip: clipId, loc, any: true }) : Promise.resolve(null);
     });
-    const token = ++pressSeq.current;
     void Promise.all(asked).then((found) => {
       const layers = found.filter((layer): layer is StageLayer => layer != null);
-      if (token !== pressSeq.current || (!layers.length && !selectRequest.clipLocs)) return;
+      if (token !== pressSeq.current || (!layers.length && (selectRequest.soon || !selectRequest.clipLocs))) return;
       setHover(null);
       if (selectRequest.clipLocs) { selectMany(layers, selectRequest.clipLocs); return; }
       if (!selectRequest.toggle) { selectMany(layers); return; }

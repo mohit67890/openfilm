@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "code",
-  "description": "See and change the code of a motion graphic beside its picture.",
+  "description": "See what is on a motion graphic and when, change it, and its code.",
   "author": {
     "name": "OpenFilm",
     "url": "https://openfilm.dev"
@@ -21,20 +21,20 @@
         "es": "Código"
       },
       "summary": {
-        "en": "See a motion graphic's code beside its picture, and change it.",
-        "zh-CN": "在画面旁查看并修改动态图形的代码。",
-        "ja": "モーショングラフィックのコードを映像の横で見て、変更できます。",
-        "ko": "모션 그래픽의 코드를 화면 옆에서 보고 바꿉니다.",
-        "es": "Ve el código de un gráfico animado junto a su imagen y cámbialo."
+        "en": "See when each part of a motion graphic is on screen, change it, and its code.",
+        "zh-CN": "查看动态图形各元素何时出现，并修改它们和代码。",
+        "ja": "モーショングラフィックの各パーツがいつ出るかを見て、コードも含めて変更できます。",
+        "ko": "모션 그래픽의 각 요소가 언제 나오는지 보고, 코드까지 바꿉니다.",
+        "es": "Ve cuándo aparece cada parte de un gráfico animado y cámbialo, también su código."
       },
       "details": {
-        "en": "Select a motion graphic in Cut and open Code in the inspector.\nThe preview follows what you type; the film changes when you save.",
-        "zh-CN": "在剪辑里选中动态图形，在检查器中打开「代码」。\n预览随输入更新，保存后影片才会改变。",
-        "ja": "編集でモーショングラフィックを選び、インスペクタの「コード」を開きます。\nプレビューは入力に合わせて変わり、保存すると作品に反映されます。",
-        "ko": "편집에서 모션 그래픽을 선택하고 인스펙터의 ‘코드’를 엽니다.\n미리보기는 입력하는 대로 바뀌고, 저장하면 영상에 반영됩니다.",
-        "es": "Elige un gráfico animado en Edición y abre Código en el inspector.\nLa vista previa sigue lo que escribes; la película cambia al guardar."
+        "en": "Select a motion graphic in Cut: its words and pictures are bars under it. Click one to go to it, and drag its ends to change when it comes and goes.\nThe Graphic tab in the inspector lists them, with the colors and the code.",
+        "zh-CN": "在剪辑里选中动态图形：它的文字和图片会以条形显示在下方。点按即可跳到该处，拖动两端可更改出现和消失的时间。\n检查器中的「图形」标签列出它们，以及颜色和代码。",
+        "ja": "編集でモーショングラフィックを選ぶと、文字や画像がその下にバーで並びます。クリックするとそこへ移動し、両端をドラッグすると表示時間を変えられます。\nインスペクタの「グラフィック」タブに一覧、色、コードがあります。",
+        "ko": "편집에서 모션 그래픽을 선택하면 글자와 그림이 아래에 막대로 나옵니다. 막대를 클릭하면 그곳으로 가고, 양 끝을 드래그하면 나타나고 사라지는 시점이 바뀝니다.\n인스펙터의 ‘그래픽’ 탭에 목록, 색, 코드가 있습니다.",
+        "es": "Elige un gráfico animado en Edición: sus textos e imágenes son barras debajo. Haz clic en una para ir a ella y arrastra sus extremos para cambiar cuándo aparece y se va.\nLa pestaña Gráfico del inspector las enumera, con los colores y el código."
       },
-      "about": "A Code tab in Cut's inspector: a web page clip's own file edited, with a preview of it as it is typed",
+      "about": "Bars under a web page clip and a Graphic tab in Cut's inspector: what is on it and when, its colors, and its own file edited with a preview of it as it is typed",
       "category": "edit",
       "difficulty": 3,
       "ease": 4,
