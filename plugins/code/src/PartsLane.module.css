@@ -1,0 +1,21 @@
+.head { display: flex; align-items: center; height: 24px; padding: 0 10px; color: var(--text-faint); font-size: 10.5px; }
+.lane { position: absolute; inset: 0; }
+.bar { position: absolute; height: 16px; border-radius: 4px; background: color-mix(in srgb, var(--clip-page) 45%, var(--bg-panel)); color: var(--text-muted); }
+.bar[data-kind='picture'] { background: color-mix(in srgb, var(--clip-image) 45%, var(--bg-panel)); }
+.bar[data-kind='drawing'] { background: color-mix(in srgb, var(--clip-page) 22%, var(--bg-panel)); }
+.bar[data-on] { background: var(--clip-page); color: #fff; }
+.bar[data-on][data-kind='picture'] { background: var(--clip-image); }
+.bar button { display: block; width: 100%; height: 16px; overflow: hidden; padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 16px; text-align: left; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+.bar:hover { filter: brightness(1.18); }
+.bar button:focus-visible { box-shadow: 0 0 0 1.5px var(--accent); }
+.bar[data-picked] { z-index: 1; box-shadow: 0 0 0 1.5px var(--text); }
+/* an end to drag: a white lip as a clip's, its reach wider than it looks */
+.end { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; touch-action: none; }
+.end::after { position: absolute; top: 0; bottom: 0; width: 4px; background: var(--text); content: ''; }
+.end[data-side='from'] { left: -4px; }
+.end[data-side='from']::after { left: 3px; border-radius: 4px 0 0 4px; }
+.end[data-side='to'] { right: -4px; }
+.end[data-side='to']::after { right: 3px; border-radius: 0 4px 4px 0; }
+.end b { position: absolute; top: 0; z-index: 2; padding: 0 5px; border-radius: 4px; background: var(--text); color: var(--bg-panel); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 16px; white-space: nowrap; }
+.end[data-side='from'] b { right: 8px; }
+.end[data-side='to'] b { left: 8px; }

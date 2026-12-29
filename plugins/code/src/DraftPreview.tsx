@@ -15,8 +15,6 @@ interface Shown {
   onProblem: (problem: Problem | null) => void;
   /** Its words clicked on: what they say, and how many of the page's before them say the same. */
   onWord: (text: string, nth: number) => void;
-  /** Where in its own time the page is, and how long it is, s. */
-  onSecond: (second: number, duration: number) => void;
 }
 
 /** How long a page may take to set its window.film, ms. */
@@ -39,7 +37,7 @@ export function DraftPreview({ html, silent, ...shown }: Shown & { html: string;
   ));
 }
 
-function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, onProblem, onWord, onSecond }: Shown & {
+function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, onProblem, onWord }: Shown & {
   html: string; silent: string; front: boolean; latest: boolean; onDrawn: () => void;
 }) {
   const frame = React.useRef<HTMLIFrameElement>(null);
@@ -48,8 +46,8 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
   const { w, h } = page ?? stage;
   const src = React.useMemo(() => { const url = new URL(address); url.searchParams.set('film-draft', '1'); return url; }, [address]);
   const post = (message: object) => frame.current?.contentWindow?.postMessage({ source: 'openfilm-studio', ...message }, src.origin);
-  const told = React.useRef({ onDrawn, onProblem, onWord, onSecond, latest });
-  told.current = { onDrawn, onProblem, onWord, onSecond, latest };
+  const told = React.useRef({ onDrawn, onProblem, onWord, latest });
+  told.current = { onDrawn, onProblem, onWord, latest };
 
   React.useEffect(() => {
     let timer = 0;
@@ -88,7 +86,6 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
   const second = page ? secondOf(clip, at, page.duration) : null;
   const seq = React.useRef(0);
   React.useEffect(() => { if (second != null) post({ type: 'seek', t: second, seq: ++seq.current }); }, [second, overrides]); // eslint-disable-line react-hooks/exhaustive-deps
-  React.useEffect(() => { if (second != null) told.current.onSecond(second, page!.duration); }, [second, page]);
 
   React.useEffect(() => {
     const box = frame.current!.parentElement!;

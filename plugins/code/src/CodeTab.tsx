@@ -1,13 +1,14 @@
 import * as React from 'react';
 import { Maximize2, Minimize2, Pause, Play } from 'lucide-react';
 import { formatTimecode } from '@openfilm/film/page';
-import { projectEvents } from 'openfilm/studio';
 import { useProject, useT } from 'openfilm/studio/react';
 import { Tooltip } from 'openfilm/studio/ui';
 import { Segmented, fieldStyles, type CutState, type cut } from 'openfilm/workbench/cut';
 import { GraphicControls } from './GraphicControls';
-import { controlsOf, withValue } from './controls';
+import { PartsList } from './PartsList';
+import { controlsOf } from './controls';
 import { DraftPreview } from './DraftPreview';
+import { useGraphic } from './graphic';
 import { pathOf, type Problem } from './draft';
 import type { OpenFile } from './open-file';
 import styles from './CodeTab.module.css';
@@ -18,11 +19,12 @@ type Props = { editor: typeof cut; now: CutState };
 const TYPED_MS = 350;
 
 /** Which of the two was last looked at, for the next graphic. */
-let lastView: 'controls' | 'code' = 'controls';
+let lastView: 'parts' | 'code' = 'parts';
 
 /**
- * The graphic in hand: its picture, and under it what can be changed in it, as controls (kept as they are let go) or as
- * its code (kept with ⌘S). In the inspector, or large over the editor with the two side by side.
+ * The graphic in hand: what is on it and when, each taken in hand on the film's own picture from here, with its colors
+ * and numbers (kept as they are let go); or its code (kept with ⌘S), with a picture of its own of what is typed and not
+ * in the film yet, in the inspector, or large over the editor with the two side by side.
  */
 export function CodeTab({ editor, now }: Props) {
   const root = React.useRef<HTMLDialogElement>(null);
@@ -65,13 +67,9 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
   const [, changed] = React.useReducer((n: number) => n + 1, 0);
   const [html, setHtml] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<Problem | null>(null);
-  const [saving, setSaving] = React.useState(false);
   const [view, setView] = React.useState(lastView);
-  /* where in its own time the graphic is, and how long it is, s */
-  const second = React.useRef(0);
-  const [length, setLength] = React.useState(0);
-  const [failed, setFailed] = React.useState<string | null>(null);
-  const root = React.useRef<HTMLDivElement>(null), host = React.useRef<HTMLDivElement>(null);
+  const graphic = useGraphic(now, now.clips[0]!);
+  const host = React.useRef<HTMLDivElement>(null);
   const drawing = React.useRef(0);
   const draw = React.useRef((text: string) => { window.clearTimeout(drawing.current); drawing.current = window.setTimeout(() => setHtml(text), TYPED_MS); });
   const code = React.useRef<import('monaco-editor/editor/editor.api').editor.IStandaloneCodeEditor | null>(null);
@@ -79,9 +77,14 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
   React.useEffect(() => {
     let gone = false;
     let close = () => {};
+    let model = '';
     void Promise.all([import('./monaco'), import('./open-file').then((m) => m.openFile(projectId, path))]).then(([{ monaco }, opened]) => {
       if (gone) return;
-      opened.changed = () => { changed(); draw.current(opened.model.getValue()); };
+      const stop = opened.follow(() => {
+        changed();
+        const text = opened.model.getValue();
+        if (text !== model) draw.current(model = text);
+      });
       const made = monaco.editor.create(host.current!, {
         model: opened.model, automaticLayout: true, minimap: { enabled: false }, wordWrap: 'on', fontSize: 12, lineHeight: 18,
         lineNumbersMinChars: 3, folding: true, scrollBeyondLastLine: false, stickyScroll: { enabled: false }, overviewRulerLanes: 0,
@@ -95,7 +98,7 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
       setHtml(opened.model.getValue());
       close = () => {
         window.clearTimeout(drawing.current);
-        opened.changed = () => {};
+        stop();
         opened.view = made.saveViewState();
         code.current = null;
         made.dispose();
@@ -103,15 +106,6 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
     }, () => setUnread(true));
     return () => { gone = true; close(); };
   }, [projectId, path]);
-
-  /* changed by someone else: a file outside this timeline's folder is not told of here, and is read again on coming back */
-  React.useEffect(() => {
-    if (!file) return;
-    const reread = () => { void file.reread().catch(() => null); };
-    const stop = projectEvents(projectId, (event) => { if (event.type === 'files' && (!event.paths || event.paths.includes(path) || path.startsWith('../'))) reread(); });
-    window.addEventListener('focus', reread);
-    return () => { stop(); window.removeEventListener('focus', reread); };
-  }, [file, projectId, path]);
 
   /* what is wrong, under its line */
   React.useEffect(() => {
@@ -125,39 +119,14 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
     });
   }, [file, problem]);
 
-  /* whether all that is not saved was made with the controls: that is saved by itself, code being typed never is */
-  const ofControls = React.useRef(false), busy = React.useRef(false);
-  const save = async () => {
-    if (!file || busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    let wrong: string | null;
-    do wrong = await file.save(editor).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-    while (!wrong && ofControls.current && file.unsaved && !file.theirs);
-    busy.current = false;
-    setFailed(wrong);
-    setSaving(false);
-  };
-  /* made in the file as it is by now (undone, or changed by the control before, a moment ago), not as the control read it */
-  const change = async (html: string, which: number, value: string) => {
-    if (!file) return;
-    if (!file.unsaved) { ofControls.current = true; await file.reread().catch(() => null); }
-    const before = controlsOf(html), now = controlsOf(file.model.getValue());
-    if (now.length !== before.length || now[which]!.kind !== before[which]!.kind) return;
-    file.put(withValue(file.model.getValue(), now[which]!, value));
-    if (ofControls.current) void save();
-  };
-  const show = (next: typeof view) => { ofControls.current = false; lastView = next; setView(next); };
-  /* words clicked on in the picture: their field, or their line (words its script puts there have no field) */
+  const save = () => file?.save(editor);
+  const show = (next: typeof view) => { if (next === 'code') file?.typed(); lastView = next; setView(next); };
+  /* words clicked on in the picture: their line (as the page says them, or as its script does) */
   const goToWord = (text: string, nth: number) => {
     if (!file) return;
-    const html = file.model.getValue(), words = controlsOf(html).filter((c) => c.kind === 'words'), same = words.filter((c) => c.value.trim() === text);
-    const found = same[nth] ?? same[0], from = found ? found.at[0]![0] : html.search(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')));
-    if (from < 0) return;
-    if (view === 'code' || !found) { goTo(file.model.getPositionAt(from)); return; }
-    const field = root.current?.closest('dialog')?.querySelectorAll<HTMLInputElement>('[data-code-words]')[words.indexOf(found)];
-    field?.focus();
-    field?.select();
+    const html = file.model.getValue(), same = controlsOf(html).filter((c) => c.kind === 'words' && c.value.trim() === text), found = same[nth] ?? same[0];
+    const from = found ? found.at[0]![0] : html.search(new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')));
+    if (from >= 0) goTo(file.model.getPositionAt(from));
   };
 
   const clip = now.film?.tracks.flatMap((track) => track.clips).find((c) => c.id === now.clips[0]!.id);
@@ -190,64 +159,65 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
   }, []);
   const stage = now.film?.stage ?? { w: 1920, h: 1080 };
   const unsaved = Boolean(file?.unsaved);
-  const goTo = (place: { lineNumber: number; column: number }) => {
-    show('code');
-    /* (hidden until now, it has no size to scroll in yet) */
-    window.requestAnimationFrame(() => { code.current?.layout(); code.current?.revealLineInCenter(place.lineNumber); code.current?.setPosition(place); code.current?.focus(); });
-  };
+  const goTo = (place: { lineNumber: number; column: number }) => { code.current?.revealLineInCenter(place.lineNumber); code.current?.setPosition(place); code.current?.focus(); };
+  const inCode = view === 'code' || large;
 
   return (
     <>
-      <div className={styles.head} ref={root}>
-        <div className={styles.views} title={path}>
+      <div className={styles.head}>
+        {large ? null : <div className={styles.views}>
           <Segmented label={w('view')} value={view} onChange={(next: string) => show(next as typeof view)}
-            options={[{ value: 'controls', label: w('controls') }, { value: 'code', label: w('code') }]} />
-        </div>
+            options={[{ value: 'parts', label: w('parts') }, { value: 'code', label: w('code') }]} />
+        </div>}
         <span className={styles.name} title={path}>{path.split('/').at(-1)}</span>
         {unsaved ? <Tooltip label={w('unsaved')}><span className={styles.dot} role="img" aria-label={w('unsaved')} data-code-unsaved="" /></Tooltip> : null}
-        <button type="button" className={styles.save} disabled={!unsaved || saving || Boolean(file?.theirs)} data-now={unsaved ? '' : undefined} onClick={() => void save()}>
-          {saving ? w('saving') : unsaved || !file ? w('save') : w('saved')}
-        </button>
-        <Tooltip label={w(large ? 'smaller' : 'larger')}>
+        {inCode || unsaved ? <button type="button" className={styles.save} disabled={!unsaved || file?.saving || Boolean(file?.theirs)} data-now={unsaved ? '' : undefined} onClick={() => void save()}>
+          {file?.saving ? w('saving') : unsaved || !file ? w('save') : w('saved')}
+        </button> : null}
+        {inCode ? <Tooltip label={w(large ? 'smaller' : 'larger')}>
           <button type="button" className={fieldStyles.act} aria-label={w(large ? 'smaller' : 'larger')} onClick={() => enlarge(!large)}>
             {large ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
-        </Tooltip>
+        </Tooltip> : null}
       </div>
       <div className={styles.side}>
-        <div className={styles.stage} style={{ aspectRatio: `${stage.w} / ${stage.h}` }} role="img" aria-label={w('preview')}>
-          {project && clip && html != null
-            ? <DraftPreview address={new URL(path, new URL(project.film, window.location.href)).href} clip={clip} at={(atMs - startMs) / 1000}
-                stage={stage} html={html} silent={w('silent')} onProblem={setProblem} onWord={goToWord}
-                onSecond={(at, duration) => { second.current = at; setLength(duration); }} /> : null}
-        </div>
-        <div className={styles.bar}>
-          <button type="button" className={fieldStyles.act} aria-label={w(now.playing ? 'pause' : 'play')} onClick={toggle}>
-            {now.playing ? <Pause size={14} /> : <Play size={14} />}
-          </button>
-          <input type="range" aria-label={w('position')} min={startMs} max={lastMs} step={1000 / now.fps} value={atMs}
-            onChange={(e) => { if (now.playing) editor.pause(); editor.seek(Number(e.currentTarget.value)); }} />
-          <span className={styles.time}>{formatTimecode(atMs - startMs, { fps: now.fps })}</span>
-        </div>
-        {Array.isArray(clip?.overrides) && clip.overrides.length ? <p className={styles.note}>{w('onPicture')}</p> : null}
-        {problem ? (
-          <p className={`${styles.note} ${styles.wrong}`} role="status" data-code-problem="">
-            {problem.line ? <><button type="button" onClick={() => goTo({ lineNumber: problem.line!, column: 1 })}>{w('line').replace('{line}', String(problem.line))}</button>{': '}</> : null}{problem.message}
-          </p>
-        ) : null}
+        {inCode ? <>
+          <div className={styles.stage} style={{ aspectRatio: `${stage.w} / ${stage.h}` }} role="img" aria-label={w('preview')}>
+            {project && clip && html != null
+              ? <DraftPreview address={new URL(path, new URL(project.film, window.location.href)).href} clip={clip} at={(atMs - startMs) / 1000}
+                  stage={stage} html={html} silent={w('silent')} onProblem={setProblem} onWord={goToWord} /> : null}
+          </div>
+          <div className={styles.bar}>
+            <button type="button" className={fieldStyles.act} aria-label={w(now.playing ? 'pause' : 'play')} onClick={toggle}>
+              {now.playing ? <Pause size={14} /> : <Play size={14} />}
+            </button>
+            <input type="range" aria-label={w('position')} min={startMs} max={lastMs} step={1000 / now.fps} value={atMs}
+              onChange={(e) => { if (now.playing) editor.pause(); editor.seek(Number(e.currentTarget.value)); }} />
+            <span className={styles.time}>{formatTimecode(atMs - startMs, { fps: now.fps })}</span>
+          </div>
+          {Array.isArray(clip?.overrides) && clip.overrides.length ? <p className={styles.note}>{w('onPicture')}</p> : null}
+          {problem ? (
+            <p className={`${styles.note} ${styles.wrong}`} role="status" data-code-problem="">
+              {problem.line ? <><button type="button" onClick={() => goTo({ lineNumber: problem.line!, column: 1 })}>{w('line').replace('{line}', String(problem.line))}</button>{': '}</> : null}{problem.message}
+            </p>
+          ) : null}
+        </> : null}
         {file?.theirs ? (
           <p className={styles.note} role="status" data-code-elsewhere="">
             {w('elsewhere')} <button type="button" onClick={() => file.settle('theirs')}>{w('theirs')}</button>{' · '}
             <button type="button" onClick={() => file.settle('mine')}>{w('mine')}</button>
           </p>
         ) : null}
-        {unread || failed ? <p className={`${styles.note} ${styles.wrong}`} role="status">{failed ?? w('unread')}</p> : null}
+        {unread || file?.failed ? <p className={`${styles.note} ${styles.wrong}`} role="status">{file?.failed ?? w('unread')}</p> : null}
       </div>
       <div className={styles.edit}>
-        {view === 'controls' && file ? (
-          <GraphicControls html={file.model.getValue()} length={length} second={on ? second : null} w={w} onChange={(...made) => void change(...made)} onPreview={(next) => draw.current(next ?? file.model.getValue())} />
+        {!inCode && file ? (
+          <div className={styles.controls} data-code-controls="">
+            {graphic ? <PartsList {...{ editor, now, graphic }} clip={now.clips[0]!} /> : null}
+            <GraphicControls {...{ editor, now, file, graphic }} clip={now.clips[0]!} />
+          </div>
         ) : null}
-        <div ref={host} className={styles.code} hidden={view !== 'code'} data-studio-host-panel="" data-code-editor="" />
+        <div ref={host} className={styles.code} hidden={!inCode} data-studio-host-panel="" data-code-editor="" />
       </div>
     </>
   );

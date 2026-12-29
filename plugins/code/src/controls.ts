@@ -13,6 +13,8 @@ export interface Control {
   /** The comment over a script's numbers (else ''): what they are, in its author's words. */
   group: string;
   value: string;
+  /** A color the page keeps in a custom property of its root (`--gold`), and uses from there. */
+  variable?: string;
   /** Every place of the file that says it, in order. */
   at: [from: number, to: number][];
 }
@@ -43,16 +45,16 @@ export function controlsOf(html: string): Control[] {
   const words: Control[] = [], vars: Control[] = [], colors: Control[] = [], times: Control[] = [], numbers: Control[] = [];
 
   /** A color, by its variable; else with the others written the same. */
-  const color = (value: string, from: number, name: string, variable = false) => {
+  const color = (value: string, from: number, name: string, variable = '') => {
     const list = variable ? vars : colors, known = list.find((c) => c.value.toLowerCase() === value.toLowerCase() && (!variable || c.name === name));
     if (known) known.at.push([from, from + value.length]);
-    else list.push({ kind: 'color', name, group: '', value, at: [[from, from + value.length]] });
+    else list.push({ kind: 'color', name, group: '', value, ...(variable ? { variable } : {}), at: [[from, from + value.length]] });
   };
   const css = (text: string, start: number) => {
     const plain = without(without(text, /\/\*[\s\S]*?\*\//g), /url\([^)]*\)/gi);
     for (const m of plain.matchAll(/(-?-?[a-z][\w-]*)\s*:([^;{}]+)(?=[;}]|$)/gi)) {
       const from = start + m.index + m[0].length - m[2]!.length;
-      for (const c of m[2]!.matchAll(COLOR)) color(c[0], from + c.index, nameOf(m[1]!), m[1]!.startsWith('--') && c[0] === m[2]!.trim());
+      for (const c of m[2]!.matchAll(COLOR)) color(c[0], from + c.index, nameOf(m[1]!), m[1]!.startsWith('--') && c[0] === m[2]!.trim() ? m[1] : '');
     }
   };
   const script = (text: string, start: number) => {

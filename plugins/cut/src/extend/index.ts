@@ -6,8 +6,10 @@
  * brings, named by that `plugin`:
  *
  * - `cut.inspector.add({ plugin, id, title, when, Section })`: a tab of the inspector while clips are in hand (a
- *   grading plugin's Color), or with `within: 'speech'`, rows of the section of Cut's own they belong to;
- * - `cut.lanes.add({ plugin, id, height, when, Head, Body })`: rows under the track of the one clip in hand, their
+ *   grading plugin's Color), or with `within: 'speech'`, rows of the section of Cut's own they belong to, or with
+ *   `within: 'part'`, rows over the tabs of one part of a page (a graphic's words) taken in hand on the picture;
+ * - `cut.lanes.add({ plugin, id, height, when, Head, Body })`: rows under the track of the one clip in hand (or with a
+ *   part of its page in hand), their
  *   heads under the track's head and their bodies along the clip (a motion plugin's keyframes);
  * - a view of Cut (its manifest's `view: "cut"`) lays out blocks of its own beside Cut's (`cut:viewer`,
  *   `cut:timeline`…), and draws them itself where Studio lays them out (`openfilm/studio/react` useBlock), reading
@@ -16,7 +18,8 @@
  * What each is given is the same (`CutState`): the clips in hand, the film as it reads (read only), the playhead; and
  * `cut.edit(…)` changes clips as Cut does, one step of its undo (named for the clips changed) and of the project's
  * version history, as the person's own changes are, with the files beside film.html the change writes (a grade's
- * `.ctf`) in the same step; `cut.preview(…)` shows a clip's colour as such a change would, before it is written. A
+ * `.ctf`) in the same step; `cut.preview(…)` shows a clip's colour as such a change would, before it is written, and
+ * `cut.tweak(…)` a part of its page; `cut.pick(…)` takes a clip or a part of its page in hand. A
  * plugin changes the film only so, in the film's own terms (a clip's style, its keyframes, the files its style names),
  * so the film plays and renders the same once the plugin is off or gone.
  *
@@ -56,11 +59,16 @@ export interface CutAudioClip extends CutClip {
   locked: boolean;
 }
 
+/** A part of a page in hand on the picture (a graphic's words, its picture): `loc`, its selector there (`…#2`: the second it finds). */
+export interface CutPart { clip: CutClip; loc: string }
+
 /** What Cut has now, for a plugin to read. The same object until something in it changes. */
 export interface CutState {
   projectId: string;
   /** The clips in hand, in the timeline's order. */
   clips: readonly CutClip[];
+  /** The part of a page in hand on the picture; its clip is not in `clips` then. */
+  part?: CutPart | null;
   /** All placed audio and video sounds in this timeline, independent of the selection. */
   audio: readonly CutAudioClip[];
   /** The film as it reads now (film.html's value), read only; null while it does not read. */
@@ -113,8 +121,11 @@ interface Added { plugin: string; id: string }
 /** What a plugin adds to the inspector, a tab unless it says where else: shown while clips are in hand that it is for (`when`). */
 export interface InspectorSection extends Added {
   title: CutWords;
-  /** Rows at the end of a section of Cut's own rather than a tab: `speech`, what is done to a voice (Sound). */
-  within?: 'speech';
+  /**
+   * Rows at the end of a section of Cut's own rather than a tab: `speech`, what is done to a voice (Sound); or over
+   * the tabs of a part of a page in hand: `part` (`when` is asked of its clip, and `cut.part` says which it is).
+   */
+  within?: 'speech' | 'part';
   /** Whether it is for the clips in hand (without: any). */
   when?: (clips: readonly CutClip[]) => boolean;
   /** Words of an entry in a clip's right-click menu that opens this tab, where it is for that clip (without: none). */
@@ -189,6 +200,8 @@ let playing: ((ms?: number) => void) | null = null;
 let pausing: (() => void) | null = null;
 let seeking: ((ms: number) => void) | null = null;
 let previewing: ((clip: string, draft: CutDraft | null) => void) | null = null;
+let picking: ((clip: string, loc?: string) => void) | null = null;
+let tweaking: ((clip: string, at: string, style: Readonly<Record<string, string>> | null) => void) | null = null;
 
 /** Cut, as other plugins reach it (`import { cut } from 'openfilm/workbench/cut'`). */
 export const cut = {
@@ -218,6 +231,10 @@ export const cut = {
     if (typeof clip !== 'string' || (draft !== null && (typeof draft?.style !== 'string' || filesWrong(draft.files)))) return;
     previewing?.(clip, draft);
   },
+  /** Take a clip in hand, or the part of its page `loc` finds (a selector, `…#2` the second it finds), as a click on the picture does. */
+  pick: (clip: string, loc?: string): void => { picking?.(clip, loc); },
+  /** Show the part of a page clip that `at` finds in `style` (`:root`, for the page's custom properties), nothing written. Null: as written again. */
+  tweak: (clip: string, at: string, style: Readonly<Record<string, string>> | null): void => { tweaking?.(clip, at, style); },
   /** Audition a set of clip volume, volumeKeys and voiceClean changes. Replaces the previous draft. Null restores the film. */
   previewAudio: (changes: readonly CutChange[] | null): void => {
     if (changes === null || Array.isArray(changes)) previewingAudio?.(changes);
@@ -228,7 +245,7 @@ export const cut = {
   /** Move the playhead, ms. */
   seek: (ms: number): void => { seeking?.(ms); },
   inspector: registry<InspectorSection>((s) => (!component(s.Section) ? 'its Section is no component' : !s.title ? 'it has no title'
-    : s.within && s.within !== 'speech' ? `Cut has no section "${String(s.within)}" to put it in` : null)),
+    : s.within && s.within !== 'speech' && s.within !== 'part' ? `Cut has no section "${String(s.within)}" to put it in` : null)),
   lanes: registry<ClipLane>((l) => (!component(l.Head) || !component(l.Body) ? 'its Head or Body is no component'
     : !(typeof l.height === 'function' || (Number.isFinite(l.height) && l.height >= 8 && l.height <= 400)) ? 'its height is not 8–400 px' : null)),
 };
@@ -252,6 +269,8 @@ export function publishCut(state: CutState | null, does: {
   previewAudio?: (changes: readonly CutChange[] | null) => void;
   play?: (ms?: number) => void;
   pause?: () => void;
+  pick?: (clip: string, loc?: string) => void;
+  tweak?: (clip: string, at: string, style: Readonly<Record<string, string>> | null) => void;
 } | null): void {
   editing = does?.edit ?? null;
   seeking = does?.seek ?? null;
@@ -259,8 +278,10 @@ export function publishCut(state: CutState | null, does: {
   previewingAudio = does?.previewAudio ?? null;
   playing = does?.play ?? null;
   pausing = does?.pause ?? null;
+  picking = does?.pick ?? null;
+  tweaking = does?.tweak ?? null;
   const same = state && current && state.projectId === current.projectId && state.film === current.film && state.timeMs === current.timeMs && state.fps === current.fps
-    && state.playing === current.playing && state.audio === current.audio
+    && state.playing === current.playing && state.audio === current.audio && state.part === current.part
     && state.clips.length === current.clips.length && state.clips.every((c, i) => {
       const was = current!.clips[i]!;
       return c.id === was.id && c.kind === was.kind && c.src === was.src && c.startMs === was.startMs && c.endMs === was.endMs;

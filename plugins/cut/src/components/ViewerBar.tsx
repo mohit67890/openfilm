@@ -68,6 +68,7 @@ export function ViewerBar({
       <Tooltip label={playing ? t('plugin.cut.viewer.pause') : t('plugin.cut.viewer.play')} action="play-pause">
         <button
           type="button"
+          data-keep-pick=""
           onClick={() => { if (playable) onPlayPause(); }}
           aria-disabled={!playable}
           /* no focus on click: the next Space would land on the button and draw a focus ring; Tab focus is kept */

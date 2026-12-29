@@ -5,6 +5,7 @@
  * computer, so that closing the app does not lose it.
  */
 import { filmApi } from '@openfilm/film/page';
+import { projectEvents } from 'openfilm/studio';
 import type { editor as Editor } from 'monaco-editor/editor/editor.api';
 import type { cut } from 'openfilm/workbench/cut';
 import { monaco } from './monaco';
@@ -17,8 +18,12 @@ export class OpenFile {
   view: Editor.ICodeEditorViewState | null = null;
   /** The file by someone else, while there is text here that is not saved: which one stays is asked. */
   theirs: Disk | null = null;
-  /** Told when any of it changes. */
-  changed: () => void = () => {};
+  /** A write on its way, and why the last one failed. */
+  saving = false;
+  failed: string | null = null;
+  /** Whether all that is not saved was made by a control: that is saved by itself, code being typed never is. */
+  #own = false;
+  #heard = new Set<() => void>();
   /** The file as last read or written here, and that text as the model gives it (its line ends made one kind). */
   #base: Disk;
   #saved: string;
@@ -38,6 +43,24 @@ export class OpenFile {
     this.model.onDidChangeContent(() => { this.#keep(); this.changed(); });
   }
 
+  /** Told when any of it changes; returns the way to stop. */
+  follow(listener: () => void): () => void {
+    if (!this.#heard.size) this.#watch();
+    this.#heard.add(listener);
+    return () => { this.#heard.delete(listener); if (!this.#heard.size) this.#unwatch(); };
+  }
+  /* changed by someone else: a file outside this timeline's folder is not told of here, and is read again on coming back */
+  #unwatch: () => void = () => {};
+  #watch(): void {
+    const reread = () => { void this.reread().catch(() => null); };
+    const stop = projectEvents(this.projectId, (event) => { if (event.type === 'files' && (!event.paths || event.paths.includes(this.path) || this.path.startsWith('../'))) reread(); });
+    window.addEventListener('focus', reread);
+    this.#unwatch = () => { stop(); window.removeEventListener('focus', reread); };
+  }
+  changed(): void { for (const listener of [...this.#heard]) listener(); }
+
+  /** The file as it is in the film: without what is typed and not saved. */
+  get saved(): string { return this.#saved; }
   get unsaved(): boolean { return this.model.getValue() !== this.#saved; }
 
   /** The file as it is now: taken up, unless there is text here it would write over. */
@@ -60,8 +83,34 @@ export class OpenFile {
     this.changed();
   }
 
-  /** Written, as a step of the film's undo; refused when the file is not what was read here. Why it was not, or null. */
-  async save(editor: typeof cut): Promise<string | null> {
+  /** Written, as a step of the film's undo; refused when the file is not what was read here (`failed` says why). */
+  async save(editor: typeof cut): Promise<void> {
+    if (this.saving) return;
+    this.saving = true;
+    this.changed();
+    do this.failed = await this.#write(editor).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+    while (!this.failed && this.#own && this.unsaved && !this.theirs);
+    this.saving = false;
+    this.changed();
+  }
+
+  /**
+   * Changed by a control: `make` is given the file as it is by now (undone, or changed by the control before, a moment
+   * ago) and says what it is to be, or null to leave it. Kept at once, unless there is code here not saved yet: then it
+   * is one more change of that.
+   */
+  async change(editor: typeof cut, make: (html: string) => string | null): Promise<void> {
+    if (!this.unsaved) { this.#own = true; await this.reread().catch(() => null); }
+    const next = make(this.model.getValue());
+    if (next === null) return;
+    this.#put(next);
+    if (this.#own) await this.save(editor);
+  }
+
+  /** Code is typed from here on: it waits for Save. */
+  typed(): void { this.#own = false; }
+
+  async #write(editor: typeof cut): Promise<string | null> {
     if (!this.unsaved || this.theirs) return null;
     const text = this.model.getValue();
     const wrong = await editor.edit([], [{ path: this.path, text, was: this.#base }]);
@@ -78,8 +127,8 @@ export class OpenFile {
     return null;
   }
 
-  /** Changed from outside the editor (a control): one step of its undo. */
-  put(text: string): void { this.model.pushStackElement(); this.#replace(text); this.model.pushStackElement(); }
+  /** One step of the editor's undo. */
+  #put(text: string): void { this.model.pushStackElement(); this.#replace(text); this.model.pushStackElement(); }
 
   #take(disk: Disk, show: boolean): void {
     this.#base = disk;

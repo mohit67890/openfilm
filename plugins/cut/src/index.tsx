@@ -16,7 +16,7 @@ import { ConversationScope } from 'openfilm/studio/react';
 /* Cut's own words (i18n/), said as `plugin.cut.…` */
 addPluginWords('cut', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 
-export { cut, useCut, type CutChange, type CutClip, type CutAudioClip, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
+export { cut, useCut, type CutChange, type CutClip, type CutAudioClip, type CutPart, type CutState, type CutWords, type ClipLane, type InspectorSection, type Registry } from './extend';
 
 /* the inspector's own rows and controls, for what a plugin adds inside one of its sections (extend/ `within`) */
 export { ColorField, FieldRow, Fold, Note, NumField, Progress, Segmented, SliderField, ToggleRow, fieldStyles } from './components/inspector-fields';

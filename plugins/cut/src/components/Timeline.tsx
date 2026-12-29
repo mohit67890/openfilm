@@ -5334,6 +5334,7 @@ export const Timeline = React.memo(function Timeline({
 
         {history ? (
           <>
+            <span data-keep-pick="" className="contents">
             <ToolButton
               onClick={() => history.step('undo')}
               disabled={!history.canUndo}
@@ -5350,6 +5351,7 @@ export const Timeline = React.memo(function Timeline({
             >
               <Redo2 size={16} />
             </ToolButton>
+            </span>
             {/* edit history next to undo: it answers "where does the next ⌘Z go" (not version history) */}
             {history.ops && history.rollbackTo ? (
               <OpsButton ops={history.ops} onRollback={history.rollbackTo} />
@@ -5569,6 +5571,7 @@ export const Timeline = React.memo(function Timeline({
           {/* The ruler follows the track area's horizontal scroll. */}
           <div
             ref={rulerRef}
+            data-keep-pick=""
             className="relative shrink-0 overflow-hidden"
             style={{ height: RULER_H, background: TL.ruler, visibility: emptyEdit ? 'hidden' : undefined }}
           >

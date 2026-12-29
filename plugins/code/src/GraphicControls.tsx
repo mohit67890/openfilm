@@ -1,78 +1,67 @@
 import * as React from 'react';
 import { Timer } from 'lucide-react';
+import { useT } from 'openfilm/studio/react';
 import { Tooltip } from 'openfilm/studio/ui';
-import { ColorField, FieldRow, Fold, Note, NumField, fieldStyles } from 'openfilm/workbench/cut';
+import { ColorField, FieldRow, Fold, Note, NumField, fieldStyles, type CutClip, type CutState, type cut } from 'openfilm/workbench/cut';
 import { controlsOf, withValue, type Control } from './controls';
+import type { Graphic } from './graphic';
+import type { OpenFile } from './open-file';
 import styles from './CodeTab.module.css';
 
 const COLOR_WORDS: Record<string, string> = { white: '#ffffff', black: '#000000' };
+/** How long a changed page takes to be on the picture at most, ms: a color shown there before it was kept is let go then. */
+const DRAWN_MS = 2500;
 
 /**
- * What the graphic's file says that can be changed without reading it (controls.ts), as the inspector's own fields:
- * a change shows in the preview as it is made, and is kept when let go.
+ * What the graphic's file says for all of it (controls.ts): its colors, seen on the film as they are picked, and, put
+ * away, the numbers its script names. Each is kept as it is let go. (What is one part's, its words, its look, when it
+ * comes, is with that part: PartTimes, and the inspector's own.)
  */
-export function GraphicControls({ html, length, second, w, onPreview, onChange }: {
-  html: string;
-  /** How long the graphic is, s. */
-  length: number;
-  /** Where the playhead is in its own time, s (null: not on it). */
-  second: React.RefObject<number> | null;
-  w: (key: string) => string;
-  /** The file as it would be: shown only (null: as it is). */
-  onPreview: (html: string | null) => void;
-  /** One of them, by its place in the list of `html`'s, set. */
-  onChange: (html: string, which: number, value: string) => void;
-}) {
+export function GraphicControls({ editor, now, clip, file, graphic }: { editor: typeof cut; now: CutState; clip: CutClip; file: OpenFile; graphic: Graphic | null }) {
+  const t = useT(), w = (key: string) => t(`plugin.code.${key}`);
+  const html = file.model.getValue();
   const all = React.useMemo(() => controlsOf(html), [html]);
-  const set = (c: Control) => ({
-    onPreview: (value: string | number) => onPreview(withValue(html, c, String(value))),
-    onRevert: () => onPreview(null),
-    onCommit: (value: string | number) => onChange(html, all.indexOf(c), String(value)),
+  const letGo = React.useRef(0);
+  React.useEffect(() => () => window.clearTimeout(letGo.current), []);
+  const commit = (c: Control, value: string | number) => {
+    const which = all.indexOf(c);
+    void file.change(editor, (text) => {
+      const by = controlsOf(text), same = by[which];
+      return same && by.length === all.length && same.kind === c.kind ? withValue(text, same, String(value)) : null;
+    });
+  };
+  const color = (c: Control) => ({
+    ...(c.variable ? { onPreview: (value: string) => { window.clearTimeout(letGo.current); editor.tweak(clip.id, ':root', { [c.variable!]: value }); } } : {}),
+    onCommit: (value: string) => {
+      commit(c, value);
+      window.clearTimeout(letGo.current);
+      letGo.current = window.setTimeout(() => editor.tweak(clip.id, ':root', null), DRAWN_MS);
+    },
   });
+  const on = now.timeMs >= clip.startMs && now.timeMs < clip.endMs;
   const number = (c: Control, i: number) => {
-    const value = Number(c.value), isTime = c.kind === 'time' || value % 1 !== 0;
+    const value = Number(c.value);
     return (
-      <FieldRow key={i} label={c.name} aux={value < 0 || value > length ? undefined : (
+      <FieldRow key={i} label={c.name} aux={!graphic || value < 0 || value > graphic.scan.duration ? undefined : (
         <Tooltip label={w('playhead')}>
-          <button type="button" className={fieldStyles.act} aria-label={`${c.name}: ${w('playhead')}`} disabled={!second} onClick={() => set(c).onCommit(Math.round(second!.current * 100) / 100)}><Timer size={13} /></button>
+          <button type="button" className={fieldStyles.act} aria-label={`${c.name}: ${w('playhead')}`} disabled={!on} onClick={() => commit(c, Math.round(graphic.toSecond(now.timeMs) * 100) / 100)}><Timer size={13} /></button>
         </Tooltip>
       )}>
-        <NumField label={c.name} bare value={value} step={isTime ? 0.05 : 1} {...(c.kind === 'time' ? { unit: 's' } : {})} {...set(c)} />
+        <NumField label={c.name} bare value={value} step={c.kind === 'time' || value % 1 !== 0 ? 0.05 : 1} onCommit={(next) => commit(c, next)} />
       </FieldRow>
     );
   };
-  const of = (kind: Control['kind']) => all.filter((c) => c.kind === kind);
-  const words = of('words'), colors = of('color'), times = of('time');
-  const numbers = of('number'), groups = [...new Set(numbers.map((c) => c.group))].map((group) => [group, numbers.filter((c) => c.group === group)] as const);
+  const colors = all.filter((c) => c.kind === 'color'), numbers = all.filter((c) => c.kind === 'time' || c.kind === 'number');
   return (
-    <div className={styles.controls} data-code-controls="">
-      {all.length ? null : <Note>{w('nothing')}</Note>}
-      {words.length ? <Fold id="graphic-words" label={w('words')} start>
-        <div className={styles.words}>{words.map((c, i) => <Words key={i} label={`${w('words')} ${i + 1}`} value={c.value} {...set(c)} />)}</div>
-      </Fold> : null}
+    <>
       {colors.length ? <Fold id="graphic-colors" label={w('colors')} start>
-        {colors.map((c, i) => <FieldRow key={i} label={c.name || w('color')}><ColorField label={c.name || w('color')} value={COLOR_WORDS[c.value.toLowerCase()] ?? c.value} {...set(c)} /></FieldRow>)}
+        {colors.map((c, i) => <FieldRow key={i} label={c.name || w('color')}><ColorField label={c.name || w('color')} value={COLOR_WORDS[c.value.toLowerCase()] ?? c.value} {...color(c)} /></FieldRow>)}
       </Fold> : null}
-      {times.length ? <Fold id="graphic-times" label={w('times')} start>{times.map(number)}</Fold> : null}
-      {groups.map(([group, list]) => <Fold key={group} id={`graphic:${group}`} label={group || w('numbers')} start={list.some((c) => Number(c.value) % 1 !== 0)}>{list.map(number)}</Fold>)}
-    </div>
-  );
-}
-
-/** Words on the graphic: Enter or leaving them keeps them, Esc gives up. */
-function Words({ label, value, onPreview, onRevert, onCommit }: { label: string; value: string; onPreview: (v: string) => void; onRevert: () => void; onCommit: (v: string) => void }) {
-  const [raw, setRaw] = React.useState(value);
-  React.useEffect(() => setRaw(value), [value]);
-  return (
-    <div className={fieldStyles.field}>
-      <input type="text" aria-label={label} className={fieldStyles.input} style={{ paddingLeft: 8 }} value={raw} spellCheck={false} data-code-words=""
-        onChange={(e) => { setRaw(e.target.value); onPreview(e.target.value); }}
-        onBlur={() => { if (raw !== value) onCommit(raw); }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === 'Enter') e.currentTarget.blur();
-          else if (e.key === 'Escape' && raw !== value) { setRaw(value); onRevert(); }
-        }} />
-    </div>
+      {numbers.length ? <Fold id="graphic-numbers" label={w('numbers')}>
+        {[...new Set(numbers.map((c) => c.group))].map((group) => (
+          <div key={group} className={styles.group}>{group ? <Note>{group}</Note> : null}{numbers.filter((c) => c.group === group).map(number)}</div>
+        ))}
+      </Fold> : null}
+    </>
   );
 }
