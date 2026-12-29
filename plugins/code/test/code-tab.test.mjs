@@ -108,6 +108,36 @@ test("a graphic's parts, on the timeline, the picture and beside it, and its cod
     await times.getByRole('button', { name: 'All of word' }).click();
     await page.getByRole('tab', { name: 'Graphic' }).click();
     assert.deepEqual(await page.getByRole('list', { name: 'Parts' }).getByRole('button').allInnerTexts().then((all) => all.map((one) => one.split('\n')[0])), ['First', 'Then']);
+    /* its words typed in the list: on the film as they are typed, kept with the clip as those typed on the picture are */
+    const list = page.getByRole('list', { name: 'Parts' }), row = (name) => list.getByRole('button', { name }), box = list.getByRole('textbox');
+    const cut = () => readFile(join(timeline, 'film.html'), 'utf8'), cutWas = await cut();
+    const settled = async (ready, why) => { for (let i = 0; !await ready(); i++) { assert.ok(i < 100, why); await page.waitForTimeout(50); } };
+    await row('First').dblclick({ position: { x: 40, y: 12 } });
+    assert.equal(await box.inputValue(), 'First');
+    await box.fill('Given up');
+    await film.locator('#word', { hasText: 'Given up' }).waitFor({ state: 'attached' });
+    await box.press('Escape');
+    await film.locator('#word', { hasText: 'First' }).waitFor({ state: 'attached' });
+    assert.equal(await cut(), cutWas, 'given up, nothing is written');
+    await row('First').dblclick({ position: { x: 40, y: 12 } });
+    await box.fill('Typed here');
+    await box.press('Enter');
+    await row('Typed here').waitFor();
+    assert.match(await cut(), /Typed here/);
+    assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'the graphic itself is as it was');
+    await undo.click();
+    await row('First').waitFor();
+    await settled(async () => await cut() === cutWas, 'one step of the undo');
+    /* and when it comes, in the same place */
+    await row('Then').locator('time').dblclick();
+    await box.first().waitFor();
+    assert.deepEqual(await box.evaluateAll((all) => all.map((one) => one.value)), ['00:02:07']);
+    await box.first().fill('00:02:16');
+    await box.first().press('Enter');
+    await until(GRAPHIC.replace('[2.2, 2.4]', '[2.5, 2.7]'), 'later, from the list');
+    await undo.click();
+    await until(GRAPHIC, 'undone');
+    await row('Then').waitFor();
     const ink = () => film.locator('#word').evaluate((e) => getComputedStyle(e).color), first = await ink();
     await page.getByRole('button', { name: 'Ink', exact: true }).click();
     const picker = await page.locator('[data-color-picker] .cursor-crosshair').boundingBox();

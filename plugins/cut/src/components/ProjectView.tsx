@@ -15,7 +15,7 @@ import {
   useFrame, useKeyHint, useLanguage, useLibraryIndex, useMediaImages, usePageInFront, usePluginsOn, usePublishWiring, useRecorder, useSteady, useT,
 } from 'openfilm/studio/react';
 import { useCutHand, type CutHand } from '../editor/use-cut-hand';
-import { cut, laneHeight, publishCut, showSection, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutPart, type CutState } from '../extend';
+import { cut, laneHeight, publishCut, showSection, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutPart, type CutState, type CutText } from '../extend';
 import { audioClips, audioDraftOf } from '../extend/audio';
 import { audioRepairOf, FilmFullscreenBar, useFullscreenKeys } from '@openfilm/film/page';
 import { PluginBoundary } from '../extend/boundary';
@@ -1372,6 +1372,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const cutTweak = React.useCallback((clip: string, at: string, style: Readonly<Record<string, string>> | null) => {
     void preview.current?.stage?.(style ? 'tweak' : 'release', { clip, ...(style ? { at, patch: { style } } : {}) });
   }, []);
+  const editStageTextRef = React.useRef<(e: StageTextEdit, on?: StageElement) => Promise<StageEditFailure | null>>(async () => null);
+  /* a part's words typed in a plugin's field: shown and kept as those of the inspector's Text box are */
+  const cutText = React.useCallback(async (clip: string, loc: string): Promise<CutText | null> => {
+    const element = await stageControl.current?.find(clip, loc), text = element?.text;
+    if (!element || !text) return null;
+    return {
+      value: text.value,
+      show: (value) => { if (value === null) stageControl.current?.release(element); else stageControl.current?.previewText(element, value); },
+      keep: async (value) => (await editStageTextRef.current({ loc: text.loc, value, expect: text.value }, element))?.error ?? null,
+    };
+  }, []);
   const cutPreviewAudio = React.useCallback((changes: readonly CutChange[] | null) => {
     player.current.previewAudio(audioDraftOf(changes));
   }, []);
@@ -1383,9 +1394,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, [startPlayback, stopShuttle]);
   /* what other plugins read of Cut and how they edit and seek: the timeline in front's (lib/page-front) */
   React.useEffect(() => {
-    if (inFront) publishCut(cutState, { edit: cutEdit, seek, preview: cutPreview, previewAudio: cutPreviewAudio, play: cutPlay, pause, pick: cutPick, tweak: cutTweak });
+    if (inFront) publishCut(cutState, { edit: cutEdit, seek, preview: cutPreview, previewAudio: cutPreviewAudio, play: cutPlay, pause, pick: cutPick, tweak: cutTweak, text: cutText });
     else player.current.previewAudio(null);
-  }, [cutState, cutEdit, seek, cutPreview, cutPreviewAudio, cutPlay, pause, cutPick, cutTweak, inFront]);
+  }, [cutState, cutEdit, seek, cutPreview, cutPreviewAudio, cutPlay, pause, cutPick, cutTweak, cutText, inFront]);
   React.useEffect(() => () => { if (inFrontRef.current) publishCut(null, null); }, []);
   const cutLanguage = useLanguage();
   const sectionsAdded = useAdded(cut.inspector, pluginsOn);
@@ -4033,6 +4044,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     setStageElement((el) => (el?.text?.loc === e.loc ? { ...el, text: { ...el.text, value: e.value }, label: e.value.slice(0, 40) } : el));
     return null;
   }, [t]);
+  editStageTextRef.current = editStageText;
   const previewStageOverride = React.useCallback((_loc: string, g: NodeOverride, pivot?: OverridePivot) => {
     const held = stageElementRef.current;
     if (held) void stageControl.current?.previewOverride(held, g as OverrideGeometry, pivot);

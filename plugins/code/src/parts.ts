@@ -100,3 +100,11 @@ export function runAt(part: Part, second: number): number {
 export function partOf(parts: readonly Part[], loc: string): Part | undefined {
   return parts.find((p) => p.loc === loc) ?? parts.find((p) => p.loc.startsWith(`${loc} > `)) ?? parts.find((p) => loc.startsWith(`${p.loc} > `));
 }
+
+/** The parts as the film says them: words changed on the picture are kept with the clip, not in the graphic's file. */
+export function renamed(parts: readonly Part[], overrides: readonly { at: string; n?: number; text?: string }[]): Part[] {
+  return parts.map((part) => {
+    const text = part.kind === 'text' ? overrides.findLast((o) => o.text && part.loc === (o.n ? `${o.at}#${o.n}` : o.at))?.text : undefined;
+    return text ? { ...part, label: text.replace(/\s+/g, ' ').trim().slice(0, 80) } : part;
+  });
+}

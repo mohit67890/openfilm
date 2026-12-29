@@ -8,7 +8,7 @@ import { useProject } from 'openfilm/studio/react';
 import type { CutClip, CutState, cut } from 'openfilm/workbench/cut';
 import { pathOf } from './draft';
 import type { OpenFile } from './open-file';
-import { alongWith, follows, later, likely, numbersOf, unitsOf, type Side, type Written } from './parts';
+import { alongWith, follows, later, likely, numbersOf, renamed, unitsOf, type Side, type Written } from './parts';
 import { scan, type Part, type Scan } from './scan';
 
 export interface Graphic {
@@ -69,18 +69,21 @@ export function useGraphic(now: CutState, clip: CutClip, onLost?: (lost: boolean
   }, [address, html, fps, w, h, playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const track = film?.tracks.find((one) => one.clips.some((c) => c.id === clip.id)), own = track?.clips.find((c) => c.id === clip.id), locked = Boolean(track?.locked);
+  /* the same one until what it says changes: an end dragged is held until it is another */
+  const said = JSON.stringify(own?.overrides ?? []);
+  const found = React.useMemo(() => (seen ? { ...seen.scan, parts: renamed(seen.scan.parts, JSON.parse(said)) } : null), [seen, said]);
   return React.useMemo(() => {
-    if (!file || html === null || !address || !own || seen?.of !== address) return null;
-    const { duration } = seen.scan;
+    if (!file || html === null || !address || !own || !found || seen?.of !== address) return null;
+    const { duration } = found;
     let span: ReturnType<typeof clipSpan>;
     try { span = clipSpan(own, duration); } catch { return null; }
     return {
-      file, html, fps, locked, scan: seen.scan,
+      file, html, fps, locked, scan: found,
       toMs: (second) => clip.startMs + filmSecondOf(span, second, Boolean(own.reverse)) * 1000,
       toSecond: (ms) => sourceAt(span, (ms - clip.startMs) / 1000, own, duration),
       look: (text, from, to, signal) => scan(address, text, { w, h }, { fps, from, to, length: duration }, signal),
     };
-  }, [file, html, address, own, locked, seen, clip.startMs, fps, w, h]);
+  }, [file, html, address, own, locked, seen, found, clip.startMs, fps, w, h]);
 }
 
 /** What a coming or going hangs on: numbers of the file (their places among them), and what else goes with it. */
@@ -167,13 +170,18 @@ export const shift = (editor: typeof cut, g: Graphic, hang: Hang, by: number): P
   return numbers.length === hang.of && textOf(numbers, hang.which) === hang.text ? later(html, hang.which, by) : null;
 });
 
-/** Takes a part in hand on the picture; the playhead goes to where it is, unless it is there. */
-export function take(editor: typeof cut, g: Graphic, clip: CutClip, part: Part, run: number, timeMs: number): void {
+/** The playhead to where a part is, unless it is there. */
+export function goTo(editor: typeof cut, g: Graphic, clip: CutClip, part: Part, run: number, timeMs: number): void {
   const [from, to] = part.runs[run]!.map(g.toMs) as [number, number];
   if (timeMs < from || timeMs >= to) {
     editor.pause();
     /* come in by then, not on its first frame */
     editor.seek(Math.max(clip.startMs, Math.min(from + 600, (from + to) / 2, clip.endMs - 1)));
   }
+}
+
+/** Takes a part in hand on the picture, the playhead there. */
+export function take(editor: typeof cut, g: Graphic, clip: CutClip, part: Part, run: number, timeMs: number): void {
+  goTo(editor, g, clip, part, run, timeMs);
   editor.pick(clip.id, part.loc);
 }
