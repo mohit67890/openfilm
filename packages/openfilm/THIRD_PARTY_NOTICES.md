@@ -20,6 +20,9 @@ Studio's editor (`studio/ui/dist`) bundles:
   **marked** (MIT License, © MarkedJS, © Christopher Jeffrey), **linkifyjs** (MIT License, © Nick Frasser),
   **fast-deep-equal** (MIT License, © Evgeny Poberezkin) and **use-sync-external-store** (MIT License, © Meta Platforms,
   Inc. and affiliates).
+- **Monaco Editor** (`monaco-editor`), the editor of a graphic's code: MIT License, © Microsoft Corporation; what it
+  bundles in turn is named in its `ThirdPartyNotices.txt`
+  (https://github.com/microsoft/monaco-editor/blob/main/ThirdPartyNotices.txt).
 
 The CLI depends on **playwright-core** (Apache License 2.0), which downloads a headless Chromium on first use.
 

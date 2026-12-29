@@ -1,0 +1,21 @@
+{
+  "title": "代码",
+  "menu": "编辑代码",
+  "save": "保存",
+  "saving": "正在保存…",
+  "unsaved": "尚未保存：影片仍显示之前的版本",
+  "saved": "已保存",
+  "larger": "放大",
+  "smaller": "返回检查器",
+  "play": "播放此图形",
+  "pause": "暂停",
+  "position": "图形中的位置",
+  "preview": "输入中的图形",
+  "line": "第 {line} 行",
+  "silent": "图形没有启动：代码未设置 window.film。",
+  "elsewhere": "此文件已在别处更改。",
+  "theirs": "载入该版本",
+  "mine": "保留我的",
+  "onPicture": "在画面上做的更改保存在影片中，会叠加在此代码之上。",
+  "unread": "无法读取此文件。"
+}

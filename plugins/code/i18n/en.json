@@ -1,0 +1,21 @@
+{
+  "title": "Code",
+  "menu": "Edit code",
+  "save": "Save",
+  "saving": "Saving…",
+  "unsaved": "Not saved: the film still shows the version before",
+  "saved": "Saved",
+  "larger": "Larger",
+  "smaller": "Back to the inspector",
+  "play": "Play this graphic",
+  "pause": "Pause",
+  "position": "Position in the graphic",
+  "preview": "The graphic as typed",
+  "line": "Line {line}",
+  "silent": "The graphic did not start: its code sets no window.film.",
+  "elsewhere": "This file was changed somewhere else.",
+  "theirs": "Load that version",
+  "mine": "Keep mine",
+  "onPicture": "Changes made on the picture are kept in the film and drawn over this code.",
+  "unread": "Couldn’t read this file."
+}

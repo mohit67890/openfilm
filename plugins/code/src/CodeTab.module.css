@@ -1,0 +1,30 @@
+/* a dialog in both its places, so that going large moves nothing in the page: a frame moved there loads again */
+.tab { position: static; display: flex; flex-direction: column; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--text); font-size: 12px; outline: none; }
+.head { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 16px; }
+.name { flex: 1; min-width: 0; overflow: hidden; color: var(--in-muted); text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.save { flex: none; height: 24px; padding: 0 10px; border-radius: 6px; background: var(--in-fill); outline: none; transition: background-color .12s; }
+.save:hover { background: var(--in-fill-hover); }
+.save:disabled { opacity: .45; pointer-events: none; }
+.save:focus-visible { box-shadow: 0 0 0 1.5px var(--accent); }
+.save[data-now] { background: var(--accent); color: var(--on-accent); }
+.side { display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0; }
+.stage { position: relative; width: 100%; max-height: min(260px, 20vh); overflow: hidden; background: #000; }
+.bar { display: flex; flex: none; align-items: center; gap: 8px; height: 32px; padding: 0 16px 0 10px; }
+.bar input { flex: 1; min-width: 0; height: 16px; appearance: none; background: linear-gradient(var(--in-rail), var(--in-rail)) center / 100% 3px no-repeat; outline: none; }
+.bar input::-webkit-slider-thumb { width: 12px; height: 12px; appearance: none; border-radius: 50%; background: var(--text); }
+.bar input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--accent); }
+.time { flex: none; color: var(--in-muted); font-variant-numeric: tabular-nums; }
+.note { flex: none; padding: 6px 16px; border-top: 1px solid var(--in-line); color: var(--in-muted); line-height: 18px; }
+.note button { color: var(--text); text-decoration: underline; text-underline-offset: 2px; outline: none; }
+.note button:hover, .note button:focus-visible { color: var(--accent); }
+.wrong { color: var(--err); }
+.wrong button { color: inherit; }
+.code { flex: 1; min-width: 0; min-height: 120px; border-top: 1px solid var(--in-line); }
+
+.tab:modal { position: fixed; inset: 44px 20px 20px; display: grid; grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); width: auto; height: auto; overflow: hidden; border: 1px solid var(--in-line); border-radius: 12px; background: var(--bg-panel); box-shadow: 0 20px 60px rgba(0, 0, 0, .4); }
+.tab::backdrop { background: rgba(0, 0, 0, .45); }
+.tab:modal .head { grid-area: 1 / 1 / 2 / 3; }
+.tab:modal .code { grid-area: 2 / 1 / 5 / 2; }
+.tab:modal .side { grid-area: 2 / 2 / 5 / 3; border-top: 1px solid var(--in-line); border-left: 1px solid var(--in-line); }
+.tab:modal .stage { flex: 0 1 auto; max-height: none; }

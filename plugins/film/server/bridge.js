@@ -34,7 +34,7 @@
  *            { type: 'picked', seq, target }      (null: nothing there)
  *            { type: 'painted' }                  shown, it has been put on screen (two refreshes on): the load it
  *                                         replaced, kept over it till then, may go
- *            { type: 'error', message }           the film or a page failed
+ *            { type: 'error', message, stack }    the film or a page failed (`stack`: where in its code, '' unknown)
  *            { type: 'undecoded', src }           a video this browser could not play (src as film.html writes it)
  *
  * Only the editor's origin is listened to and answered (the server puts it in for EDITOR).
@@ -45,7 +45,7 @@
   try { if (parent !== window && parent.location.origin === location.origin) return; } catch { /* the parent is the editor */ }
   const EDITOR = __EDITOR__;
   const post = (message) => parent.postMessage({ source: 'openfilm-film', ...message }, EDITOR);
-  const fail = (error) => post({ type: 'error', message: String(error?.message ?? error ?? 'the film failed') });
+  const fail = (error) => post({ type: 'error', message: String(error?.message ?? error ?? 'the film failed'), stack: String(error?.stack ?? '') });
   /* the page's own errors (one of its scripts', a promise nobody waited on) fail the film only when it never comes
      up: its script stopped before it set window.film, or it was not up long after. One that comes up drew in spite of
      them, and an error of a frame it cannot draw is said where that frame is drawn (fail, below). Said for each of

@@ -5,11 +5,12 @@
  * `look` and `render` give it, so a film draws there exactly as it renders; the timeline page (the preview) gets the
  * bridge and the stage, a web page the bridge too. A project with no film yet plays an empty one. Heavy footage plays
  * from its proxy, footage a browser does not decode from a copy it plays, a video graded by LUTs from its graded copy;
- * a stretch of the film rendered for the preview is served from its cache (`/__film/preview/<key>.mp4`).
+ * a stretch of the film rendered for the preview is served from its cache (`/__film/preview/<key>.mp4`). A web page
+ * being written is drawn before it is saved at its own address with `?film-draft` (DRAFT).
  */
 import { readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
-import { GL_COUNT, HOST_FLAG, folderFiles } from '../lib/host.mjs';
+import { GL_COUNT, HOST_FLAG, folderFiles, injectFirst } from '../lib/host.mjs';
 import { DEFAULT_STAGE, filmHtml } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
@@ -27,6 +28,31 @@ const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
  */
 const PAGE_SCALE = `(()=>{try{if(parent===window)return;const k=Number(new URL(parent.location.href).searchParams.get('film-dpr'));if(k>0)Object.defineProperty(window,'devicePixelRatio',{configurable:true,get:()=>k})}catch{}})();`;
 
+/*
+ * A web page as it is being typed (the Code plugin's preview): served at the page's own address, so that its fonts,
+ * pictures and scripts are found as the saved page's are, this empty one becomes the text the editor sends it
+ * (`{ type: 'draft', html }`), with the scripts any page gets (`inject`). A new text is a new load: a page's scripts
+ * run once in a window. What goes wrong in it is said with its line, which the bridge does not know of a script that
+ * does not parse.
+ */
+const draftPage = (/** @type {string} */ editorOrigin, /** @type {string} */ inject) => {
+  const said = `const tell = (m) => parent.postMessage({ source: 'openfilm-film', ...m }, ${JSON.stringify(editorOrigin)});`;
+  const errors = `<script>(() => { ${said}
+    addEventListener('error', (e) => { if (e.message) tell({ type: 'draft-error', message: e.message, file: e.filename, line: e.lineno }); });
+    addEventListener('unhandledrejection', (e) => tell({ type: 'draft-error', message: String(e.reason?.message ?? e.reason), stack: String(e.reason?.stack ?? '') }));
+  })();</script>`;
+  /* in a script, a text with `<` in it could end the script */
+  const text = JSON.stringify(errors + inject).replaceAll('<', '\\u003c');
+  return `<!doctype html><script>(() => { ${said}
+    const injectFirst = ${injectFirst};
+    addEventListener('message', (e) => {
+      if (e.origin !== ${JSON.stringify(editorOrigin)} || e.data?.source !== 'openfilm-studio' || e.data.type !== 'draft') return;
+      document.open(); document.write(injectFirst(String(e.data.html), ${text})); document.close();
+    });
+    tell({ type: 'draft-ready' });
+  })();</script>`;
+};
+
 /** The film a project with none yet is previewed as: empty, at the stage's first size. */
 const NO_ASSETS = filmHtml({ stage: { ...DEFAULT_STAGE }, tracks: [] });
 
@@ -39,6 +65,8 @@ const NO_ASSETS = filmHtml({ stage: { ...DEFAULT_STAGE }, tracks: [] });
 export function pageSource({ editorOrigin, policy }) {
   /* Studio's scripts, told the editor's origin (the only one they answer) */
   const scripts = (/** @type {string[]} */ ...list) => list.map((js) => `<script>${js.replaceAll('__EDITOR__', JSON.stringify(editorOrigin))}</script>`).join('');
+  const inject = `<script>${HOST_FLAG}${GL_COUNT}${PAGE_SCALE}</script>${scripts(BRIDGE)}`;
+  const draft = draftPage(editorOrigin, inject);
   /* A video can ask for its bytes in many ranges. Pin the choice (null for the original) per load, including
      the project, both checked paths and requested part. Drop idle loads, and cap the list across all projects. */
   /** @type {Map<string, { copy: string | null, expires: NodeJS.Timeout }>} */
@@ -52,7 +80,7 @@ export function pageSource({ editorOrigin, policy }) {
          that takes long (timeline.mjs passedOver). Not of a video whose pictures the preview decodes itself
          (`of-native`: hevc-preview.mjs): it has them at rest, and Play would wait longer for the player */
       everyPicture: (video, query) => !(query?.has('of-native') && video.hlg && video.width * video.height >= 3840 * 2160),
-      inject: `<script>${HOST_FLAG}${GL_COUNT}${PAGE_SCALE}</script>${scripts(BRIDGE)}`,
+      inject,
       timelineInject: `<script>${HOST_FLAG}window.filmHost.studioPreview=true;window.filmHost.macScrub=${process.platform === 'darwin' && process.env.OPENFILM_MAC_SCRUB !== '0'};</script>${scripts(BRIDGE, STAGE)}`,
       staleRevisionPage: `<!doctype html>${scripts("parent.postMessage({ source: 'openfilm-film', type: 'revision-stale' }, __EDITOR__);")}`,
       /* a project with no film yet (src/project-folder.mjs): the preview plays an empty one, which Cut fills as it
@@ -104,9 +132,13 @@ export function pageSource({ editorOrigin, policy }) {
         return gradeSoon(file, luts, root, time, treat ?? null, proxies.on ? proxies.height : 0);
       },
     }),
-    /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the
-       project's files */
     route: ({ root, plain, req, res, query }) => {
+      if (query.has('film-draft') && /\.html?$/i.test(plain)) {
+        res.writeHead(200, { ...policy(), 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(draft);
+        return true;
+      }
+      /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the
+         project's files */
       const render = /^\/__film\/preview\/([0-9a-f]+)\.mp4$/.exec(plain);
       if (!render || !isPreviewKey(render[1])) return false;
       if (!folderFiles(previewDir(root), { headers: policy() })(req, res, `/${render[1]}.mp4`, query)) res.writeHead(403, policy()).end();

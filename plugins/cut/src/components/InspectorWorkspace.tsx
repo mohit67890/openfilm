@@ -117,8 +117,10 @@ export function InspectorWorkspace({ kind, children, label }: {
   };
   React.useEffect(() => {
     const reveal = (section: string) => {
-      if (!sections.has(section)) return;
+      const tab = added.find((a) => a.key === section)?.key;
+      if (!tab && !sections.has(section)) return;
       pendingSection = null;
+      if (tab) { choose(tab); return; }
       const place = inspectorPlace(section);
       setPreferred(place.tab);
       rememberedTabs.set(memoryOf(kind), place.tab);
@@ -131,7 +133,7 @@ export function InspectorWorkspace({ kind, children, label }: {
     sectionRequests.add(reveal);
     if (pendingSection) reveal(pendingSection);
     return () => { sectionRequests.delete(reveal); };
-  }, [sections, kind]);
+  }, [sections, kind, added]); // eslint-disable-line react-hooks/exhaustive-deps
   const context = React.useMemo(() => ({ active, ...(page ? { page } : {}), register, remove }), [active, page, register, remove]);
 
   return (
@@ -167,7 +169,7 @@ export function InspectorWorkspace({ kind, children, label }: {
           role={tabs.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={tabs.length > 1 ? `${id}-${active}` : undefined}>
           {children}
-          {added.map((a) => <div key={a.key} hidden={active !== a.key} data-plugin-section={a.key}>{a.content}</div>)}
+          {added.map((a) => <div key={a.key} className="h-full" hidden={active !== a.key} data-plugin-section={a.key}>{a.content}</div>)}
         </div>
       </div>
     </InspectorWorkspaceContext.Provider>

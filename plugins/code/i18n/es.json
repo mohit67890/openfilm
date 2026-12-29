@@ -1,0 +1,21 @@
+{
+  "title": "Código",
+  "menu": "Editar código",
+  "save": "Guardar",
+  "saving": "Guardando…",
+  "unsaved": "Sin guardar: la película aún muestra la versión anterior",
+  "saved": "Guardado",
+  "larger": "Ampliar",
+  "smaller": "Volver al inspector",
+  "play": "Reproducir este gráfico",
+  "pause": "Pausa",
+  "position": "Posición en el gráfico",
+  "preview": "El gráfico según se escribe",
+  "line": "Línea {line}",
+  "silent": "El gráfico no arrancó: su código no define window.film.",
+  "elsewhere": "Este archivo cambió en otro lugar.",
+  "theirs": "Cargar esa versión",
+  "mine": "Conservar la mía",
+  "onPicture": "Los cambios hechos sobre la imagen se guardan en la película y se aplican sobre este código.",
+  "unread": "No se pudo leer este archivo."
+}

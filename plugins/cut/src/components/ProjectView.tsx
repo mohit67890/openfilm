@@ -8,7 +8,7 @@
  */
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
-import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Layers, LibraryBig, LoaderCircle, MessageSquarePlus, PencilLine, Plus, Search, Settings2, Sparkles, TriangleAlert, Upload } from 'lucide-react';
+import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Layers, LibraryBig, LoaderCircle, MessageSquarePlus, PanelRight, PencilLine, Plus, Search, Settings2, Sparkles, TriangleAlert, Upload } from 'lucide-react';
 import { copiedKeys, curveAt, curvedMotion, keyId, movedKeys, pastedKeys, poseAt, withoutKeys, type CopiedKeys } from '../lib/motion-keys';
 import { CoverDesigner } from './cover/CoverDesigner';
 import {
@@ -4482,6 +4482,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       { id: 'show-in-files', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, disabled: !local, hint: t('plugin.cut.timeline.menuNoFile'), onSelect: () => reveal(path, linked) },
     ];
   };
+  /* the tabs plugins added that the clip right-clicked can be opened on (extend/ `menu`) */
+  const addedEntries = (clicked?: TimelineBlock): ContextMenuEntry[] => {
+    const clip = clicked?.clipId ? filmClipById.get(clicked.clipId) : undefined;
+    const kind = clip ? (clip.sound ? 'sound' : filmSrcKind(clip.src)) : null;
+    if (!clicked || !clip || !kind) return [];
+    const shown: CutClip = { id: clip.id, kind, src: clip.src, startMs: clicked.startMs, endMs: clicked.endMs };
+    return sectionsAdded.filter((s) => s.menu && showSection(s, [shown])).map((s) => ({
+      id: `tab-${s.plugin}-${s.id}`, label: wordsIn(s.menu!, cutLanguage), icon: <PanelRight size={14} />,
+      onSelect: () => { if (clicked.loc) selectStageClip(clicked.loc); openSection(`${s.plugin}:${s.id}`); setInspectorContent('selection'); setInspectorOpen(true); },
+    }));
+  };
   const timelineMenuExtra = React.useCallback((blocks: readonly TimelineBlock[], clicked?: TimelineBlock) => {
     if (!blocks.length) return [];
     const lead = referEntry(() => blocks.map(refOfBlock));
@@ -4490,8 +4501,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     } else if (clicked && nestedTimelineOf(clicked.src)) {
       lead.push({ id: 'enter-timeline', label: t('plugin.cut.timelines.open'), icon: <FolderOpen size={14} />, onSelect: () => enterCompound(clicked) });
     }
-    return menuGroups(menuGroups(lead, clipEntries(blocks, clicked)), menuGroups(menuGroups([...saveEntry(blocks), ...presetEntry(blocks, clicked)], tools.menuExtra(blocks, clicked)), attrsEntries(blocks)));
-  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, savePreset, enterCompound, nestedTimelineOf, listing, rawListing, showFile, reveal]); // eslint-disable-line react-hooks/exhaustive-deps
+    return menuGroups(menuGroups(lead, [...addedEntries(clicked), ...clipEntries(blocks, clicked)]), menuGroups(menuGroups([...saveEntry(blocks), ...presetEntry(blocks, clicked)], tools.menuExtra(blocks, clicked)), attrsEntries(blocks)));
+  }, [t, keyHint, tools.menuExtra, copiedAttrs, copyAttrs, askPasteAttrs, saveBlocks, savePreset, enterCompound, nestedTimelineOf, listing, rawListing, showFile, reveal, sectionsAdded, filmClipById, cutLanguage]); // eslint-disable-line react-hooks/exhaustive-deps
   const trackMenuExtra = React.useCallback((track: TimelineTrack) => {
     const docIndex = track.docIndex;
     const refer = docIndex == null || !refChat.refer ? [] : referEntry(() => { const ref = trackRef(tracksRef.current, docIndex); return ref ? [ref] : []; }, false);
