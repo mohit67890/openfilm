@@ -89,6 +89,14 @@ const NO_GUIDES: readonly MgGuide[] = [];
 const inspectorKey = (target: EventTarget | null): boolean => Boolean((target as Element | null)?.closest?.('[data-film-inspector], [role="listbox"], [role="menu"]'));
 /** How long a layer asked for along with a seek to it is waited for (its page loads when the playhead is near). */
 const PICK_SOON_MS = 4000;
+/** The layer at a place, asked for until it is there, `ms` have gone by or it is no longer `wanted`. */
+async function layerSoon(ask: <T>(what: string, of: object) => Promise<T | null>, ref: { clip: string; loc: string; any: boolean }, ms: number, wanted = () => true): Promise<StageLayer | null> {
+  for (const until = performance.now() + ms; ;) {
+    const layer = await ask<StageLayer>('layer', ref);
+    if (layer || !wanted() || performance.now() >= until) return layer;
+    await new Promise((go) => window.setTimeout(go, 60));
+  }
+}
 /** A selected layer lost in a redraw is let go after this long without finding it again. */
 const LOST_PICK_GRACE_MS = 1200;
 /** The selection is measured again each time the playhead enters another half second. */
@@ -199,6 +207,8 @@ export interface FilmStageControl {
   release(element: StageElement): void;
   /** The layer read again (its style after an override was taken away). */
   describe(element: StageElement): Promise<StageElement | null>;
+  /** The layer at a place whose words are to be typed elsewhere, its page waited for (it may be on its way to the picture); null when it is locked or not there. */
+  find(clip: string, loc: string): Promise<StageElement | null>;
   /** Measure the selection again (something else changed the picture). */
   refresh(): void;
   /**
@@ -1718,6 +1728,10 @@ function FilmStageSelectImpl({
         const layer = at ? await ask<StageLayer>('layer', at) : null;
         return layer ? elementOf(layer) : null;
       },
+      async find(clip, loc) {
+        const layer = await layerSoon(ask, { clip, loc, any: true }, PICK_SOON_MS);
+        return layer && !layer.locked ? elementOf(layer) : null;
+      },
       refresh: syncGeomSoon,
       fitText: (clipLoc, overrides) => fitWordsRef.current(clipLoc, overrides),
       startCrop: () => startCropRef.current(),
@@ -1738,13 +1752,7 @@ function FilmStageSelectImpl({
     if (!selectRequest) return;
     const token = ++pressSeq.current;
     /* asked along with a seek there: its page may be on its way to the picture */
-    const find = async (ref: { clip: string; loc: string; any: boolean }) => {
-      for (const until = performance.now() + (selectRequest.soon ? PICK_SOON_MS : 0); ;) {
-        const layer = await ask<StageLayer>('layer', ref);
-        if (layer || token !== pressSeq.current || performance.now() >= until) return layer;
-        await new Promise((go) => window.setTimeout(go, 60));
-      }
-    };
+    const find = (ref: { clip: string; loc: string; any: boolean }) => layerSoon(ask, ref, selectRequest.soon ? PICK_SOON_MS : 0, () => token === pressSeq.current);
     const asked = selectRequest.layers.map(({ loc, clipLoc: own }) => {
       const clipLoc = own ?? pickedRef.current?.element?.clipLoc;
       const at = clipLoc ? parseFilmDocLoc(clipLoc) : null;

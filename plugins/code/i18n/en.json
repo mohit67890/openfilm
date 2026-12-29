@@ -37,6 +37,7 @@
   "wholeFrom": "There from the graphic’s start",
   "wholeTo": "There to the graphic’s end",
   "noParts": "Nothing on it can be taken in hand here: change it in Code",
+  "changeHere": "Double-click to change it here",
   "partsPlaying": "Stop the film to see the graphic’s words and pictures here.",
   "partsLost": "The graphic’s words and pictures could not be found. Its code can still be changed in Code.",
   "partsComing": "Looking for the graphic’s words and pictures…",

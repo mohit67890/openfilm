@@ -19,7 +19,8 @@
  * `cut.edit(…)` changes clips as Cut does, one step of its undo (named for the clips changed) and of the project's
  * version history, as the person's own changes are, with the files beside film.html the change writes (a grade's
  * `.ctf`) in the same step; `cut.preview(…)` shows a clip's colour as such a change would, before it is written, and
- * `cut.tweak(…)` a part of its page; `cut.pick(…)` takes a clip or a part of its page in hand. A
+ * `cut.tweak(…)` a part of its page; `cut.pick(…)` takes a clip or a part of its page in hand, and `cut.text(…)` is the
+ * words of one, to be typed in a plugin's own field. A
  * plugin changes the film only so, in the film's own terms (a clip's style, its keyframes, the files its style names),
  * so the film plays and renders the same once the plugin is off or gone.
  *
@@ -61,6 +62,15 @@ export interface CutAudioClip extends CutClip {
 
 /** A part of a page in hand on the picture (a graphic's words, its picture): `loc`, its selector there (`…#2`: the second it finds). */
 export interface CutPart { clip: CutClip; loc: string }
+
+/** The words of a part of a page, to be typed elsewhere than on the picture: kept as those typed there are. */
+export interface CutText {
+  value: string;
+  /** Show others on the picture, nothing written. Null: as written again. */
+  show: (text: string | null) => void;
+  /** Write them, one step of Cut's undo. Resolves to what went wrong, said for the person, or null. */
+  keep: (text: string) => Promise<string | null>;
+}
 
 /** What Cut has now, for a plugin to read. The same object until something in it changes. */
 export interface CutState {
@@ -202,6 +212,7 @@ let seeking: ((ms: number) => void) | null = null;
 let previewing: ((clip: string, draft: CutDraft | null) => void) | null = null;
 let picking: ((clip: string, loc?: string) => void) | null = null;
 let tweaking: ((clip: string, at: string, style: Readonly<Record<string, string>> | null) => void) | null = null;
+let wording: ((clip: string, loc: string) => Promise<CutText | null>) | null = null;
 
 /** Cut, as other plugins reach it (`import { cut } from 'openfilm/workbench/cut'`). */
 export const cut = {
@@ -233,6 +244,8 @@ export const cut = {
   },
   /** Take a clip in hand, or the part of its page `loc` finds (a selector, `…#2` the second it finds), as a click on the picture does. */
   pick: (clip: string, loc?: string): void => { picking?.(clip, loc); },
+  /** The words of the part of a page `loc` finds, its page waited for while the playhead is on its way there; null when it has none to type. */
+  text: (clip: string, loc: string): Promise<CutText | null> => wording?.(clip, loc) ?? Promise.resolve(null),
   /** Show the part of a page clip that `at` finds in `style` (`:root`, for the page's custom properties), nothing written. Null: as written again. */
   tweak: (clip: string, at: string, style: Readonly<Record<string, string>> | null): void => { tweaking?.(clip, at, style); },
   /** Audition a set of clip volume, volumeKeys and voiceClean changes. Replaces the previous draft. Null restores the film. */
@@ -271,6 +284,7 @@ export function publishCut(state: CutState | null, does: {
   pause?: () => void;
   pick?: (clip: string, loc?: string) => void;
   tweak?: (clip: string, at: string, style: Readonly<Record<string, string>> | null) => void;
+  text?: (clip: string, loc: string) => Promise<CutText | null>;
 } | null): void {
   editing = does?.edit ?? null;
   seeking = does?.seek ?? null;
@@ -280,6 +294,7 @@ export function publishCut(state: CutState | null, does: {
   pausing = does?.pause ?? null;
   picking = does?.pick ?? null;
   tweaking = does?.tweak ?? null;
+  wording = does?.text ?? null;
   const same = state && current && state.projectId === current.projectId && state.film === current.film && state.timeMs === current.timeMs && state.fps === current.fps
     && state.playing === current.playing && state.audio === current.audio && state.part === current.part
     && state.clips.length === current.clips.length && state.clips.every((c, i) => {

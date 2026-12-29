@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alongWith, follows, later, likely, numbersOf, rowsOf, unitsOf } from './parts.ts';
+import { alongWith, follows, later, likely, numbersOf, renamed, rowsOf, unitsOf } from './parts.ts';
 import type { Part } from './scan.ts';
 
 const PAGE = `<p id="a1" data-at="4.60" data-ink="7.5 1.2" data-name="Take 5">Since 2016</p>
@@ -36,4 +36,11 @@ test('what a change took along is told from what stayed, and from the ends of th
 test('bars that are on screen together are in rows of their own, the first free one taken again', () => {
   const part = (loc: string, ...runs: [number, number][]): Part => ({ loc, kind: 'text', label: loc, runs });
   assert.deepEqual(rowsOf([part('a', [0, 2], [4, 5]), part('b', [1, 3]), part('c', [2, 4])]).map((b) => [b.part.loc, b.run, b.row]), [['a', 0, 0], ['b', 0, 1], ['c', 0, 0], ['a', 1, 0]]);
+});
+
+test('words changed on the picture name their part, the one of several alike that was changed', () => {
+  const part = (loc: string, kind: Part['kind'] = 'text'): Part => ({ loc, kind, label: 'was', runs: [[0, 1]] });
+  const names = renamed([part('#a'), part('p'), part('p#2'), part('#pic', 'picture'), part('#moved')],
+    [{ at: '#a', text: 'New\n words' }, { at: 'p', n: 2, text: 'Second' }, { at: '#pic', text: 'no' }, { at: '#moved' }]).map((one) => one.label);
+  assert.deepEqual(names, ['New words', 'was', 'Second', 'was', 'was']);
 });
