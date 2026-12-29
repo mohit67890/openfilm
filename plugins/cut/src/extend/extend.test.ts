@@ -89,19 +89,20 @@ test('a change writes the files beside film.html it names in the same step, and 
   /* no files: none passed on */
   assert.equal(await cut.edit([{ clip: 'a', prop: 'volume', value: 1 }], []), null);
   assert.deepEqual(asked, [[[{ clip: 'a', prop: 'style', value: style }], files], [[{ clip: 'a', prop: 'volume', value: 1 }], undefined]]);
-  /* a path out of the film's folder, hidden, an address, or twice: refused before Cut is asked */
+  /* a path with `..` inside it, hidden, an address, or twice: refused before Cut is asked */
   for (const wrong of [
-    [{ path: '../secret.ctf', text: '' }], [{ path: '/etc/x.ctf', text: '' }], [{ path: '.openfilm/x', text: '' }], [{ path: 'looks/.x.ctf', text: '' }],
+    [{ path: 'looks/../secret.ctf', text: '' }], [{ path: '/etc/x.ctf', text: '' }], [{ path: '.openfilm/x', text: '' }], [{ path: 'looks/.x.ctf', text: '' }],
     [{ path: 'https://x.dev/a.ctf', text: '' }], [{ path: 'looks\\a.ctf', text: '' }], [{ path: 'looks//a.ctf', text: '' }], [{ path: 'looks/a.ctf' }],
     [{ path: 'a.ctf', text: '' }, { path: 'a.ctf', text: '' }],
   ]) assert.match(await cut.edit([], wrong as never) ?? '', /^Cut: /, JSON.stringify(wrong));
   assert.equal(asked.length, 2);
   assert.equal(filesWrong(undefined), null);
   assert.equal(filesWrong(files), null);
+  assert.equal(filesWrong([{ path: '../../looks/a.ctf', text: '' }]), null, "a timeline's film names the project's files so; Studio refuses one out of the project");
   cut.preview('a', { style, files });
   cut.preview('a', null);
   cut.preview('a', { style: 3 } as never);
-  cut.preview('a', { style, files: [{ path: '../x', text: '' }] });
+  cut.preview('a', { style, files: [{ path: 'looks/../x', text: '' }] });
   assert.deepEqual(shown, [['a', { style, files }], ['a', null]]);
   publishCut(null, null);
   cut.preview('a', null);

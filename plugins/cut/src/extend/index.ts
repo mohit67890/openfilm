@@ -75,15 +75,20 @@ export interface CutState {
 /** A clip's property changed: the film's own (`style`, `motion`, `volume`…), or taken away (`null`). */
 export interface CutChange { clip: string; prop: string; value: unknown }
 
-/** A text file beside film.html a change writes whole (a grade's `looks/shot-a.ctf`): its path from there, its text. */
-export interface CutFile { path: string; text: string }
+/**
+ * A text file beside film.html a change writes whole (a grade's `looks/shot-a.ctf`): its path from there, its text.
+ * `was`: the file as the plugin read it (`filmApi.readPage`), for one that reads its files itself: refused when it is
+ * another by now. Without it, Cut goes by what it read of the file.
+ */
+export interface CutFile { path: string; text: string; was?: { text: string; rev: string } }
 
 /** What a change shows of a clip before it is written: its style, the files that style names read as `files` say. */
 export interface CutDraft { style: string; files?: readonly CutFile[] }
 
 /**
- * Why `files` cannot be written with a change, or null: each a text of a path inside the film's folder (no `..`, no
- * hidden file or folder, no address), each path once.
+ * Why `files` cannot be written with a change, or null: each a text of a path beside film.html (no hidden file or
+ * folder, no address), each path once. A timeline's or a part's film names the project's files from its own folder, so
+ * a path may begin with `../`; Studio refuses one that leaves the project (server/project-paths.mjs).
  */
 export function filesWrong(files: readonly CutFile[] | undefined): string | null {
   if (files === undefined) return null;
@@ -92,7 +97,7 @@ export function filesWrong(files: readonly CutFile[] | undefined): string | null
   for (const f of files) {
     const path = f && typeof f === 'object' ? f.path : undefined;
     if (typeof path !== 'string' || !path || path.length > 300 || /^[\\/]|^[a-z][a-z0-9+.-]*:|\\/.test(path)
-      || path.split('/').some((part) => !part || part === '..' || part.startsWith('.'))) return `"${String(path)}" is no path inside the film's folder`;
+      || path.replace(/^(\.\.\/)+/, '').split('/').some((part) => !part || part.startsWith('.'))) return `"${String(path)}" is no path inside the film's folder`;
     if (typeof f.text !== 'string') return `${path} has no text`;
     if (seen.has(path)) return `${path} is written twice`;
     seen.add(path);
@@ -112,6 +117,8 @@ export interface InspectorSection extends Added {
   within?: 'speech';
   /** Whether it is for the clips in hand (without: any). */
   when?: (clips: readonly CutClip[]) => boolean;
+  /** Words of an entry in a clip's right-click menu that opens this tab, where it is for that clip (without: none). */
+  menu?: CutWords;
   Section: React.ComponentType<{ cut: CutState }>;
 }
 

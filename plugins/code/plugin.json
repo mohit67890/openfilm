@@ -1,0 +1,59 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "code",
+  "description": "See and change the code of a motion graphic beside its picture.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/code",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 4.5,
+      "icon": "code",
+      "title": {
+        "en": "Code",
+        "zh-CN": "代码",
+        "ja": "コード",
+        "ko": "코드",
+        "es": "Código"
+      },
+      "summary": {
+        "en": "See a motion graphic's code beside its picture, and change it.",
+        "zh-CN": "在画面旁查看并修改动态图形的代码。",
+        "ja": "モーショングラフィックのコードを映像の横で見て、変更できます。",
+        "ko": "모션 그래픽의 코드를 화면 옆에서 보고 바꿉니다.",
+        "es": "Ve el código de un gráfico animado junto a su imagen y cámbialo."
+      },
+      "details": {
+        "en": "Select a motion graphic in Cut and open Code in the inspector.\nThe preview follows what you type; the film changes when you save.",
+        "zh-CN": "在剪辑里选中动态图形，在检查器中打开「代码」。\n预览随输入更新，保存后影片才会改变。",
+        "ja": "編集でモーショングラフィックを選び、インスペクタの「コード」を開きます。\nプレビューは入力に合わせて変わり、保存すると作品に反映されます。",
+        "ko": "편집에서 모션 그래픽을 선택하고 인스펙터의 ‘코드’를 엽니다.\n미리보기는 입력하는 대로 바뀌고, 저장하면 영상에 반영됩니다.",
+        "es": "Elige un gráfico animado en Edición y abre Código en el inspector.\nLa vista previa sigue lo que escribes; la película cambia al guardar."
+      },
+      "about": "A Code tab in Cut's inspector: a web page clip's own file edited, with a preview of it as it is typed",
+      "category": "edit",
+      "difficulty": 3,
+      "ease": 4,
+      "cost": "free",
+      "audience": {
+        "en": "People who adjust motion graphics by hand",
+        "zh-CN": "想亲手调整动态图形的人",
+        "ja": "モーショングラフィックを自分で調整する人",
+        "ko": "모션 그래픽을 직접 다듬는 사람",
+        "es": "Quienes ajustan a mano sus gráficos animados"
+      },
+      "extends": [
+        "cut"
+      ],
+      "requires": [
+        "film"
+      ],
+      "on": true,
+      "web": true
+    }
+  }
+}

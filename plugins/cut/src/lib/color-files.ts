@@ -94,9 +94,9 @@ export function useColorFiles(projectId: string, paths: readonly string[]): { te
 /**
  * Files written whole, each when it is still as read: the step that takes them back (and puts them again), or why
  * they were not written (one changed since it was read: it is read again, for the next try). A file there was none of
- * is taken away by the undo.
+ * is taken away by the undo. `was`: the file as whoever changes it read it, when it was not read here.
  */
-export async function writeColorFiles(projectId: string, writes: readonly { path: string; text: string }[]): Promise<OutsideStep | string> {
+export async function writeColorFiles(projectId: string, writes: readonly { path: string; text: string; was?: { text: string; rev: string } }[]): Promise<OutsideStep | string> {
   const done: { path: string; was: Read; text: string; rev: string | null }[] = [];
   const back = async () => {
     for (const d of [...done].reverse()) await filmApi.writePage(projectId, d.path, d.was?.text ?? null, d.rev, true).catch(() => null);
@@ -105,7 +105,7 @@ export async function writeColorFiles(projectId: string, writes: readonly { path
     for (const w of writes) {
       /* as it was shown when the change was made, which is refused if the file is another by now */
       const k = key(projectId, w.path), shown = before.get(k);
-      const was = shown !== undefined ? shown : await read(projectId, w.path);
+      const was = w.was ?? (shown !== undefined ? shown : await read(projectId, w.path));
       if (was?.text === w.text) continue;
       const rev = await filmApi.writePage(projectId, w.path, w.text, was?.rev ?? null);
       files.set(k, rev ? { text: w.text, rev } : null);
