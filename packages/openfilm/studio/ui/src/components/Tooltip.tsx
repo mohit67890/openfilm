@@ -203,7 +203,7 @@ export function Tooltip({
               }}
             />
           </div>,
-          document.fullscreenElement ?? document.body,
+          document.fullscreenElement ?? /* (over a modal dialog it is in, as Popover) */ host.current?.closest('dialog:modal') ?? document.body,
         )
         : null}
     </>

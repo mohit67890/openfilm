@@ -1009,6 +1009,7 @@ export function ColorField({
           onOpenChange={(open) => { setPicking(open); if (!open) setLive(null); }}
           placement="auto"
           align="end"
+          clampToViewport
           trigger={(
             <button type="button" aria-label={label} className={styles.ink}>
               <span

@@ -13,6 +13,10 @@ interface Shown {
   /** What a page that says no size of its own is laid out at. */
   stage: { w: number; h: number };
   onProblem: (problem: Problem | null) => void;
+  /** Its words clicked on: what they say, and how many of the page's before them say the same. */
+  onWord: (text: string, nth: number) => void;
+  /** Where in its own time the page is, and how long it is, s. */
+  onSecond: (second: number, duration: number) => void;
 }
 
 /** How long a page may take to set its window.film, ms. */
@@ -35,7 +39,7 @@ export function DraftPreview({ html, silent, ...shown }: Shown & { html: string;
   ));
 }
 
-function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, onProblem }: Shown & {
+function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, onProblem, onWord, onSecond }: Shown & {
   html: string; silent: string; front: boolean; latest: boolean; onDrawn: () => void;
 }) {
   const frame = React.useRef<HTMLIFrameElement>(null);
@@ -44,8 +48,8 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
   const { w, h } = page ?? stage;
   const src = React.useMemo(() => { const url = new URL(address); url.searchParams.set('film-draft', '1'); return url; }, [address]);
   const post = (message: object) => frame.current?.contentWindow?.postMessage({ source: 'openfilm-studio', ...message }, src.origin);
-  const told = React.useRef({ onDrawn, onProblem, latest });
-  told.current = { onDrawn, onProblem, latest };
+  const told = React.useRef({ onDrawn, onProblem, onWord, onSecond, latest });
+  told.current = { onDrawn, onProblem, onWord, onSecond, latest };
 
   React.useEffect(() => {
     let timer = 0;
@@ -53,7 +57,7 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
     let broken = false;
     const wrong = (problem: Problem) => { window.clearTimeout(timer); if (told.current.latest) told.current.onProblem(problem); };
     const onMessage = (event: MessageEvent) => {
-      const said = event.data as Partial<Record<'source' | 'type' | 'width' | 'height' | 'duration' | 'drawn' | 'message' | 'line' | 'file' | 'stack', unknown>> | null;
+      const said = event.data as Partial<Record<'source' | 'type' | 'width' | 'height' | 'duration' | 'drawn' | 'message' | 'line' | 'file' | 'stack' | 'text' | 'nth', unknown>> | null;
       if (event.source !== frame.current?.contentWindow || event.origin !== src.origin || said?.source !== 'openfilm-film') return;
       if (said.type === 'draft-ready') {
         post({ type: 'draft', html: withLines(html) });
@@ -61,6 +65,8 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
       } else if (said.type === 'draft-error') {
         broken = true;
         wrong(problemOf(said));
+      } else if (said.type === 'draft-word') {
+        if (typeof said.text === 'string') told.current.onWord(said.text, Number(said.nth) || 0);
       } else if (said.type === 'error') {
         if (!broken) wrong(problemOf(said));
       } else if (said.type === 'ready') {
@@ -82,6 +88,7 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
   const second = page ? secondOf(clip, at, page.duration) : null;
   const seq = React.useRef(0);
   React.useEffect(() => { if (second != null) post({ type: 'seek', t: second, seq: ++seq.current }); }, [second, overrides]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { if (second != null) told.current.onSecond(second, page!.duration); }, [second, page]);
 
   React.useEffect(() => {
     const box = frame.current!.parentElement!;
@@ -91,8 +98,15 @@ function Page({ address, clip, at, stage, html, silent, front, latest, onDrawn, 
   }, [w, h]);
 
   /* `normal`: a frame of another colour scheme than its page's (Studio's dark one) is painted white under it */
-  return <iframe ref={frame} src={src.href} title="graphic" tabIndex={-1} aria-hidden={!front} data-code-page={front ? 'shown' : 'coming'}
-    style={{ position: 'absolute', left: '50%', top: '50%', width: w, height: h, border: 0, colorScheme: 'normal', pointerEvents: 'none', opacity: front ? 1 : 0, transform: `translate(-50%, -50%) scale(${scale})` }} />;
+  /* clicked over the page, not in it: the focus stays in Studio, and its keys with it */
+  return <>
+    <iframe ref={frame} src={src.href} title="graphic" tabIndex={-1} aria-hidden={!front} data-code-page={front ? 'shown' : 'coming'}
+    style={{ position: 'absolute', left: '50%', top: '50%', width: w, height: h, border: 0, colorScheme: 'normal', pointerEvents: 'none', opacity: front ? 1 : 0, transform: `translate(-50%, -50%) scale(${scale})` }} />
+    {front ? <div style={{ position: 'absolute', inset: 0, cursor: 'pointer' }} data-code-pick="" onClick={(e) => {
+      const box = frame.current!.getBoundingClientRect();
+      post({ type: 'draft-at', x: (e.clientX - box.left) / scale, y: (e.clientY - box.top) / scale });
+    }} /> : null}
+  </>;
 }
 
 /** The second of its page a clip shows `at` seconds in, as the film's timeline has it. */

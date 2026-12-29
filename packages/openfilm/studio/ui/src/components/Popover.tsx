@@ -13,7 +13,8 @@ function keepFocus(e: React.MouseEvent) {
 
 /**
  * Popover for a toolbar button or a field: opens next to its trigger, closes on outside click
- * or Esc, and is portaled to body so no pane's overflow can clip it.
+ * or Esc, and is portaled to body so no pane's overflow can clip it (opened in a modal dialog, to that: the browser
+ * draws it over all of body, and lets nothing outside it be pressed).
  */
 export function Popover({
   open,
@@ -170,7 +171,7 @@ export function Popover({
       </div>
     ) : null;
 
-  const portal = typeof document !== 'undefined' && panel ? createPortal(panel, document.body) : null;
+  const portal = typeof document !== 'undefined' && panel ? createPortal(panel, ref.current?.closest('dialog:modal') ?? document.body) : null;
   /* no trigger of its own (a field's suggestions, under `anchorRef`, opened by typing): nothing in the layout */
   if (trigger == null) return <div ref={ref} className="contents">{portal}</div>;
   return (

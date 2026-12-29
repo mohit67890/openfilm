@@ -1,6 +1,6 @@
 {
-  "title": "Code",
-  "menu": "Edit code",
+  "title": "Graphic",
+  "menu": "Edit graphic",
   "save": "Save",
   "saving": "Saving…",
   "unsaved": "Not saved: the film still shows the version before",
@@ -17,5 +17,15 @@
   "theirs": "Load that version",
   "mine": "Keep mine",
   "onPicture": "Changes made on the picture are kept in the film and drawn over this code.",
-  "unread": "Couldn’t read this file."
+  "unread": "Couldn’t read this file.",
+  "view": "How to edit it",
+  "controls": "Controls",
+  "code": "Code",
+  "words": "Words",
+  "colors": "Colors",
+  "color": "Color",
+  "times": "When things appear",
+  "numbers": "Numbers",
+  "playhead": "Set to the playhead",
+  "nothing": "Nothing in this graphic’s own file can be changed here. Its words and colors may be in a script it loads: see Code."
 }
