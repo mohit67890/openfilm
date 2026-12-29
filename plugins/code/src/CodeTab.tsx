@@ -3,7 +3,7 @@ import { Maximize2, Minimize2, Pause, Play } from 'lucide-react';
 import { formatTimecode } from '@openfilm/film/page';
 import { useProject, useT } from 'openfilm/studio/react';
 import { Tooltip } from 'openfilm/studio/ui';
-import { Segmented, fieldStyles, type CutState, type cut } from 'openfilm/workbench/cut';
+import { Note, Segmented, fieldStyles, type CutState, type cut } from 'openfilm/workbench/cut';
 import { GraphicControls } from './GraphicControls';
 import { PartsList } from './PartsList';
 import { controlsOf } from './controls';
@@ -68,7 +68,8 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
   const [html, setHtml] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<Problem | null>(null);
   const [view, setView] = React.useState(lastView);
-  const graphic = useGraphic(now, now.clips[0]!);
+  const [lost, setLost] = React.useState(false);
+  const graphic = useGraphic(now, now.clips[0]!, setLost);
   const host = React.useRef<HTMLDivElement>(null);
   const drawing = React.useRef(0);
   const draw = React.useRef((text: string) => { window.clearTimeout(drawing.current); drawing.current = window.setTimeout(() => setHtml(text), TYPED_MS); });
@@ -213,7 +214,7 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
       <div className={styles.edit}>
         {!inCode && file ? (
           <div className={styles.controls} data-code-controls="">
-            {graphic ? <PartsList {...{ editor, now, graphic }} clip={now.clips[0]!} /> : null}
+            {graphic ? <PartsList {...{ editor, now, graphic }} clip={now.clips[0]!} /> : <Note>{w(now.playing ? 'partsPlaying' : lost ? 'partsLost' : 'partsComing')}</Note>}
             <GraphicControls {...{ editor, now, file, graphic }} clip={now.clips[0]!} />
           </div>
         ) : null}

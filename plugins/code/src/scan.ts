@@ -29,6 +29,21 @@ const BUDGET_MS = 2500;
 /** How long until it is given up, ms. */
 const GIVE_UP_MS = 20_000;
 
+/**
+ * Runs in the page before its own scripts, as text. A page out of sight may never be drawn, and what waits for a drawing
+ * (a picture's `decode`, an animation frame: often what its `ready` waits for) would then wait for ever.
+ */
+function undrawn() {
+  window.requestAnimationFrame = (go) => window.setTimeout(() => go(performance.now()), 16);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  HTMLImageElement.prototype.decode = function decode() {
+    return new Promise((done, fail) => {
+      const end = () => (this.naturalWidth ? done() : fail(new DOMException('The picture cannot be read.', 'EncodingError')));
+      if (this.complete) end(); else for (const how of ['load', 'error']) this.addEventListener(how, end, { once: true });
+    });
+  };
+}
+
 /** Runs in the page, as text: nothing of this module is there. */
 async function look(id: string, origin: string, budget: number, { fps, from = 0, to = Infinity, length }: Ask) {
   const tell = (said: object) => parent.postMessage({ source: 'openfilm-parts', id, ...said }, origin);
@@ -181,7 +196,7 @@ function run(address: string, html: string, stage: { w: number; h: number }, ask
       const said = event.data as { source?: string; type?: string; id?: string; scan?: Scan; wrong?: string } | null;
       if (said?.source === 'openfilm-film' && said.type === 'draft-ready') {
         const own = `<script>(${look.toString()})(${[id, window.location.origin, BUDGET_MS, ask].map((v) => JSON.stringify(v)).join(',')})</script>`;
-        frame.contentWindow!.postMessage({ source: 'openfilm-studio', type: 'draft', html: html + own }, src.origin);
+        frame.contentWindow!.postMessage({ source: 'openfilm-studio', type: 'draft', html: html.replace(/^\s*(?:<!doctype[^>]*>)?/i, (start) => `${start}<script>(${undrawn.toString()})()</script>`) + own }, src.origin);
       } else if (said?.source === 'openfilm-parts' && said.id === id) {
         const { scan: found, wrong } = said;
         end(() => (found ? done(found) : fail(new Error(wrong))));

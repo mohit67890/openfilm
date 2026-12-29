@@ -37,5 +37,8 @@
   "wholeFrom": "Está desde el inicio del gráfico",
   "wholeTo": "Está hasta el final del gráfico",
   "noParts": "Aquí no hay nada que seleccionar: cámbialo en Código",
+  "partsPlaying": "Detén la película para ver aquí los textos e imágenes del gráfico.",
+  "partsLost": "No se han podido encontrar los textos e imágenes del gráfico. Su código se puede cambiar en Código.",
+  "partsComing": "Buscando los textos e imágenes del gráfico…",
   "saveFirst": "Su código tiene cambios sin guardar: guárdalos antes en la pestaña Gráfico"
 }
