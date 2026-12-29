@@ -39,7 +39,8 @@ function keptScan(key: string, make: () => Promise<Scan>): Promise<Scan> {
   return known;
 }
 
-export function useGraphic(now: CutState, clip: CutClip): Graphic | null {
+/** `onLost`: told whether its last look through failed. */
+export function useGraphic(now: CutState, clip: CutClip, onLost?: (lost: boolean) => void): Graphic | null {
   const { projectId, fps, playing, film } = now, path = pathOf(clip.src), folder = useProject(projectId)?.film;
   const [file, setFile] = React.useState<OpenFile | null>(null);
   const [, changed] = React.useReducer((n: number) => n + 1, 0);
@@ -62,7 +63,8 @@ export function useGraphic(now: CutState, clip: CutClip): Graphic | null {
     /* (it would hold the picture back while the film plays) */
     if (html === null || !address || playing) return undefined;
     let gone = false;
-    void keptScan([address, fps, w, h, html].join('\0'), () => scan(address, html, { w, h }, { fps, length })).then((found) => { if (!gone) setSeen({ scan: found, of: address }); }, () => null);
+    onLost?.(false);
+    void keptScan([address, fps, w, h, html].join('\0'), () => scan(address, html, { w, h }, { fps, length })).then((found) => { if (!gone) setSeen({ scan: found, of: address }); }, () => { if (!gone) onLost?.(true); });
     return () => { gone = true; };
   }, [address, html, fps, w, h, playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
