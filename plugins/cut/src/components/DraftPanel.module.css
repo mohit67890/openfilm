@@ -27,6 +27,8 @@
 .words::placeholder { color: var(--in-faint); }
 .words:hover { background: var(--in-fill); }
 .words:focus { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* room for several lines, seen before anything is written: five, and it grows with more */
+.box { min-height: 98px; background: var(--in-fill); }
 .path { display: flex; gap: 8px; width: calc(100% + 10px); margin-left: -10px; padding: 4px 8px 4px 10px; border-radius: 6px; color: var(--text); font-size: 12px; line-height: 18px; text-align: left; outline: none; }
 .path span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .path svg { flex: none; margin-top: 2px; color: var(--in-faint); }

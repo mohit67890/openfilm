@@ -326,7 +326,7 @@ function Words({ label, value, placeholder, most, line = false, onKeep }: {
   };
   React.useEffect(() => () => keep.current(), []);
   return (
-    <textarea className={styles.words} rows={1} value={text} maxLength={most} placeholder={placeholder} aria-label={label}
+    <textarea className={line ? styles.words : `${styles.words} ${styles.box}`} rows={line ? 1 : 5} value={text} maxLength={most} placeholder={placeholder} aria-label={label}
       onFocus={() => { before.current = now.current; }} onBlur={() => keep.current()}
       onChange={(e) => {
         setText(line ? e.target.value.replace(/\s*\n\s*/g, ' ') : e.target.value);
