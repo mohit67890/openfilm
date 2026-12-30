@@ -63,7 +63,7 @@ export interface Version {
 }
 /** Where a film is shared, and how many versions are to go there and to come from it; `undo`: the last sync can be taken back. */
 /** `from`: whose the versions to come are. */
-export interface Sharing { url: string; send: number; get: number; from: string[]; undo: boolean }
+export interface Sharing { url: string; footage?: string; send: number; get: number; from: string[]; undo: boolean }
 /** Someone who can open the shared film; `waiting`: invited, not there yet. */
 export interface Person { login: string; me?: boolean; waiting?: boolean }
 export interface People { people: Person[]; owner: boolean }
@@ -322,10 +322,10 @@ export const historyApi = {
   empty: (id: string) => call<{ versions: number; bytes: number }>(id, '/empty', 'POST', {}),
   /** Where the film is shared; `look`: how it stands there now, not when it was last looked at. */
   sharing: (id: string, look = false) => call<{ sharing: Sharing | null }>(id, `/sharing${look ? '?look=1' : ''}`),
-  /** The address a film of this name would be shared at, and about how much that sends. */
+  /** The address a film of this name would be shared at, and about how much is copied to the shared disk. */
   shareAddress: (id: string, name: string) => call<{ url: string; bytes: number }>(id, `/sharing?suggest=${encodeURIComponent(name)}`),
-  /** null: shared no more. */
-  share: (id: string, url: string | null) => call<{ sharing: Sharing | null }>(id, '/sharing', 'POST', { url }),
+  /** `url` null: shared no more; `footage`: the folder on a shared disk its media goes through (alone: it is there now). */
+  share: (id: string, how: { url: string; footage: string } | { url: null } | { footage: string }) => call<{ sharing: Sharing | null }>(id, '/sharing', 'POST', how),
   sync: (id: string, how: { choices?: SyncChoice[]; back?: string }) => call<Synced>(id, '/sync', 'POST', how),
   people: (id: string) => call<People>(id, '/people'),
   /** Who a name on GitHub is, before they are let in. */
@@ -365,7 +365,10 @@ const ERRORS: Record<string, string> = {
   'missing-media': 'errorMissingMedia',
   'damaged-media': 'errorDamagedMedia',
   'unkept-media': 'errorUnkeptMedia',
-  'too-large': 'errorTooLarge',
+  footage: 'errorFootage',
+  'footage-away': 'errorFootageAway',
+  'footage-full': 'errorFootageFull',
+  'footage-apart': 'errorFootageApart',
   unwritten: 'errorUnwritten',
   git: 'errorGit',
 };

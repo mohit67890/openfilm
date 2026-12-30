@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -23,8 +23,8 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   process.env.OPENFILM_SYNC_FOLDERS = '1';
   await writeFile(process.env.OPENFILM_SKILLS_INDEX, '{"version":1,"skills":[]}');
   await mkdir(process.env.OPENFILM_TRASH_DIR, { recursive: true });
-  const root = join(process.env.OPENFILM_LIBRARY, 'Harbor'), bo = join(scratch, 'bo'), hub = join(scratch, 'hub.git');
-  for (const dir of [join(root, 'timelines/Second'), join(root, 'assets'), join(bo, '.openfilm')]) await mkdir(dir, { recursive: true });
+  const root = join(process.env.OPENFILM_LIBRARY, 'Harbor'), bo = join(scratch, 'bo'), hub = join(scratch, 'hub.git'), disk = join(scratch, 'disk');
+  for (const dir of [disk, join(root, 'timelines/Second'), join(root, 'assets'), join(bo, '.openfilm')]) await mkdir(dir, { recursive: true });
   execFileSync('git', ['init', '-q', '--bare', hub]);
   const picture = (dir, id) => writeFile(join(dir, `assets/${id}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#486b8e"/><text x="140" y="110" font-size="64" fill="#fff">${id}</text></svg>`);
   for (const id of 'abc') await picture(root, id);
@@ -84,8 +84,13 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await signIn.getByText('AB12-CD34', { exact: true }).waitFor();
   signedIn = true;
   const share = page.getByRole('dialog', { name: 'Share this film', exact: true });
-  await share.getByText(/This sends about \d[\d.]* \wB\./).waitFor();
+  await share.getByText(/About \d[\d.]* \wB is copied to that folder\./).waitFor();
   await share.getByRole('textbox').fill(hub);
+  /* not before a folder for the footage is chosen (the system's own dialog is stood in for) */
+  assert.ok(await share.getByRole('button', { name: 'Share', exact: true }).isDisabled());
+  await page.route('**/api/pick-folder', (route) => answer(route, { path: disk }));
+  await press('Choose a folder…', share);
+  await share.getByText(disk, { exact: true }).waitFor();
   await shot('share');
   await press('Share', share);
   await says('Sent 1 version.');
@@ -95,7 +100,21 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   const people = page.getByRole('dialog', { name: 'People on this film', exact: true });
   await people.getByText(hub, { exact: true }).waitFor();
   await people.getByRole('button', { name: 'Close', exact: true }).last().click();
-  await openShared(bo, { url: hub, name: 'Bo' });
+  /* the disk not there and new footage to send: why nothing went stays in the window, with the way to where the folder is chosen */
+  await rename(disk, `${disk} 1`);
+  await writeFile(join(root, 'assets/photo.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  await writeFile(join(root, 'film.html'), (await readFile(join(root, 'film.html'), 'utf8')).replace('</body>', '<section>\n  <img id="photo" src="assets/photo.png#t=0,2" at="6">\n</section>\n</body>'));
+  await window.getByRole('button', { name: /^(Save and sync|Sync)$/ }).click();
+  await says(/can’t use the shared folder: .*disk\./);
+  await shot('disk-away');
+  await page.route('**/api/pick-folder', (route) => answer(route, { path: `${disk} 1` }));
+  await press('Choose a folder on the shared disk');
+  await press('Change', people);
+  await people.locator('[data-footage-folder]').getByText(/disk 1$/).waitFor();
+  await people.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await press('Sync');
+  await says('Sent 1 version.');
+  await openShared(bo, { url: hub, name: 'Bo', footage: `${disk} 1` });
   await has(bo, TAB, 'ab');
 
   /* Bo's work in both timelines arrives in the open one, and what Ana did there by hand before does not undo it */

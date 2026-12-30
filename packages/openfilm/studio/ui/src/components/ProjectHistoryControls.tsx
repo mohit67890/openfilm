@@ -67,7 +67,7 @@ type Translate = (key: string) => string;
 type Dialog = { kind: 'save' } | { kind: 'discard' } | { kind: 'restore' | 'copy' | 'name'; version: Version } | { kind: 'delete'; commits: string[] }
   | { kind: 'empty' } | { kind: 'room'; to: string | null; needs: number; free: number };
 /** What came of an action, said at the foot of the window, and what can be done about it there. */
-type Notice = { text: string; action?: { label: string; run: () => void } };
+type Notice = { text: string; action?: { label: string; run: () => void }; failed?: boolean };
 /** Bytes less than this are not worth a line. */
 const WORTH_SAYING = 1024 * 1024;
 
@@ -952,7 +952,7 @@ export function ProjectHistoryControls({
               )}
               <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-field)_45%,transparent)] px-5 py-3.5">
                 <div
-                  className="min-w-0 flex-1 basis-full text-[11px] leading-relaxed text-[var(--text-muted)] lg:basis-0"
+                  className={`min-w-0 flex-1 basis-full text-[11px] leading-relaxed lg:basis-0 ${!progress && notice?.failed ? 'text-[var(--err)]' : 'text-[var(--text-muted)]'}`}
                   role="status"
                 >
                   {progress

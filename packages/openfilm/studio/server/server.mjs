@@ -41,7 +41,7 @@ import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
 import { isSharing } from './history-records.mjs';
 import { historyDir } from './history-open.mjs';
 import { githubSignInState, githubToken, signIn, stopSignIn } from './github-account.mjs';
-import { addressFor, filmPeople, isShared, openShared, shareAt, sharingStatus, sizeToSend, sync, undoSync } from './history-sync.mjs';
+import { addressFor, filmPeople, footageAt, isShared, openShared, shareAt, sharingStatus, sizeToSend, sync, undoSync } from './history-sync.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -424,11 +424,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const project = await openProject(folder);
     await tellPlugins('created', [project.path, {}]);
     return project;
-  }, signedIn: async () => Boolean(await githubToken()), shared: async (url, name, onProgress) => {
+  }, signedIn: async () => Boolean(await githubToken()), shared: async (url, name, footage, onProgress) => {
     if (!(await isShared(url))) return null;
+    /* its footage is on a shared disk: where that is here, the person says first */
+    if (!footage) throw new FetchError('The footage of this film is on a shared disk: choose its folder.', 409, 'footage');
     const project = await createProject(name, async (folder) => {
-      await openShared(folder, { url, onProgress: ({ phase, done, total }) => onProgress(phase === 'get'
-        ? { phase: 'download', bytes: done, total, percent: total ? Math.floor((done / total) * 100) : null } : { phase: 'checkout', percent: total ? Math.floor((done / total) * 100) : null }) });
+      await openShared(folder, { url, footage, onProgress: ({ phase, done, total }) => onProgress(phase === 'get'
+        ? { phase: 'download', bytes: done, total, percent: total ? Math.floor((done / total) * 100) : null } : { phase: 'checkout', percent: total ? Math.floor((done / total) * 100) : null }) })
+        .catch((e) => { throw e instanceof HistoryError && e.code ? new FetchError(e.message, e.status, e.code) : e; });
     });
     await tellPlugins('created', [project.path, {}]);
     return project;
@@ -2159,12 +2162,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, { project, ...(files.length ? { files } : {}), ...(made.length ? { made } : {}) });
       }
     }
-    /* a film from GitHub (fetch-repo.mjs): POST { url } `projects/fetch` starts it → { job }; GET `projects/fetch/:id`
+    /* a film from GitHub (fetch-repo.mjs): POST { url, footage? } `projects/fetch` starts it → { job } (`footage`: where the
+       shared disk's folder is here, for a film people share); GET `projects/fetch/:id`
        says how it goes (`project` once it is opened); DELETE stops it */
     if (parts[1] === 'fetch') {
       if (parts.length === 2 && req.method === 'POST') {
-        const { url, videoOnly } = /** @type {{ url?: string, videoOnly?: boolean }} */ (await readJson(req));
-        return json(res, 200, { job: fetches.start(url, videoOnly === true) });
+        const { url, videoOnly, footage } = /** @type {{ url?: string, videoOnly?: boolean, footage?: unknown }} */ (await readJson(req));
+        return json(res, 200, { job: fetches.start(url, videoOnly === true, typeof footage === 'string' ? footage : undefined) });
       }
       if (parts.length === 3 && req.method === 'GET') return json(res, 200, { job: fetches.get(parts[2]) });
       if (parts.length === 3 && req.method === 'DELETE') { fetches.cancel(parts[2]); return json(res, 200, {}); }
@@ -2332,11 +2336,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/lost      { commit }     a file a plugin needs lost: only what may be put back alone, as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/sharing[?look=1]         where the film is shared, how many versions are to send and to get (`look`:
-                                                 asked there now) → { sharing: { url, name, send, get, undo } | null }
-         GET    history/sharing?suggest=<name>   the address a film of that name would be shared at, and about how much that sends → { url, bytes }
+                                                 asked there now) → { sharing: { url, name, footage, send, get, undo } | null }
+         GET    history/sharing?suggest=<name>   the address a film of that name would be shared at, and about how much is copied to the shared disk → { url, bytes }
          GET    history/people[?find=<name>]     who can open the shared film → { people, owner }, or who a name on GitHub is → { found }
          POST   history/people   { add } | { remove }   one more let in, or taken out → { people, owner }
-         POST   history/sharing  { url }         shared at a private repository of GitHub's, made when there is none; null: no more
+         POST   history/sharing  { url, footage }   shared at a private repository of GitHub's, made when there is none, its
+                                                 media through the folder `footage` of a shared disk; url null: no more;
+                                                 { footage } alone: the folder is there now
          POST   history/sync     { choices?, back? }   this film and the shared one made the same (history-sync.mjs)
                                                  → { sent, got, before } | { conflicts } | { back, parts }: to be asked first
          POST   history/sync/undo                the last sync taken back in this folder
@@ -2447,8 +2453,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         if (req.method === 'GET' && suggest !== null) return json(res, 200, { url: await addressFor(suggest), bytes: await sizeToSend(of.path) });
         if (req.method === 'GET') return json(res, 200, { sharing: await sharingStatus(of.path, { look: url.searchParams.get('look') === '1' }) });
         if (req.method === 'POST') {
-          const { url: address } = /** @type {{ url?: unknown }} */ (await readJson(req));
-          await shareAt(of.path, { url: typeof address === 'string' && address.trim() ? address.trim() : null });
+          const { url: address, footage } = /** @type {{ url?: unknown, footage?: unknown }} */ (await readJson(req));
+          if (address === undefined && footage !== undefined) await footageAt(of.path, footage);
+          else await shareAt(of.path, { url: typeof address === 'string' && address.trim() ? address.trim() : null, ...(typeof footage === 'string' ? { footage } : {}) });
           historyChanged(of.path);
           return json(res, 200, { sharing: await sharingStatus(of.path) });
         }

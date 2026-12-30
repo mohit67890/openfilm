@@ -389,7 +389,7 @@ function freeName(/** @type {string} */ root, /** @type {string} */ name) {
  * The fetches running in Studio, each a job the editor asks after (`get`) until it is done or failed. A finished job
  * is kept a while, then forgotten. `open` makes the fetched folder a project; `shared`: a film
  * people share, opened as one (null: it is not).
- * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, shared?: (url: string, name: string, onProgress: (p: Partial<FetchProgress>) => void) => Promise<{ id: string } | null>, signedIn?: () => Promise<boolean>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
+ * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, shared?: (url: string, name: string, footage: string | undefined, onProgress: (p: Partial<FetchProgress>) => void) => Promise<{ id: string } | null>, signedIn?: () => Promise<boolean>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
  */
 export function createFetches({ library, open, shared, signedIn, preview, maxBytes, timeoutMs }) {
   /**
@@ -401,7 +401,7 @@ export function createFetches({ library, open, shared, signedIn, preview, maxByt
   const KEEP_MS = 10 * 60 * 1000;
   return {
     /** Start fetching `url` (refused at once when it is not an address Studio fetches). */
-    start(/** @type {unknown} */ url, videoOnly = false) {
+    start(/** @type {unknown} */ url, videoOnly = false, /** @type {string | undefined} */ footage = undefined) {
       /* a film shared in the Community from OpenFilm is in no repository: OpenFilm's service has its files (fetch-hosted.mjs) */
       const hosted = parseHosted(url);
       const source = hosted ? null : parseRepoUrl(url);
@@ -416,7 +416,7 @@ export function createFetches({ library, open, shared, signedIn, preview, maxByt
         : (async () => {
           const { host, web, name, tree } = /** @type {RepoSource} */ (source);
           /* a film people share (history-sync.mjs) is opened as theirs too, tied to it; any other is a copy */
-          const theirs = host === 'github' && !tree ? await shared?.(web, name, (p) => { control.signal.throwIfAborted(); Object.assign(job, p); }) : null;
+          const theirs = host === 'github' && !tree ? await shared?.(web, name, footage, (p) => { control.signal.throwIfAborted(); Object.assign(job, p); }) : null;
           return theirs ?? fetchProject(/** @type {RepoSource} */ (source), {
             library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
             onProgress: (p) => Object.assign(job, p),

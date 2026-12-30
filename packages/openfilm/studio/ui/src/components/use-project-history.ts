@@ -64,7 +64,7 @@ export interface ProjectHistory {
   sharingTrouble: Refused | null;
   /** How it stands there now. */
   lookSharing: () => Promise<void>;
-  share: (url: string | null) => Promise<HistoryResult<{ sharing: Sharing | null }>>;
+  share: (how: Parameters<typeof historyApi.share>[1]) => Promise<HistoryResult<{ sharing: Sharing | null }>>;
   sync: (how: { choices?: SyncChoice[]; back?: string }) => Promise<HistoryResult<Synced>>;
   undoSync: () => Promise<HistoryResult<Restored>>;
 }
@@ -189,8 +189,8 @@ export function useProjectHistory(projectId: string, {
     sharing,
     sharingTrouble,
     lookSharing,
-    share: (url) => act('share', async () => { const r = await historyApi.share(projectId, url); if (r.ok) setSharingTrouble(null); return r; }),
-    sync: (how) => change('sync', async () => { const r = await historyApi.sync(projectId, how); if (r.ok) setSharingTrouble(null); return r; }, (r) => r.code === 'signed-out'),
+    share: (how) => act('share', async () => { const r = await historyApi.share(projectId, how); if (r.ok) setSharingTrouble(null); return r; }),
+    sync: (how) => change('sync', async () => { const r = await historyApi.sync(projectId, how); if (r.ok) setSharingTrouble(null); return r; }, () => true),
     undoSync: () => change('sync', () => historyApi.undoSync(projectId)),
   };
 }
