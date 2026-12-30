@@ -15,6 +15,7 @@
  * instead (each is kept once more as `….last`), and with neither, there is nothing noted.
  */
 import { copyFile, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempPath, whenFree } from './atomic.mjs';
 import { macClones } from './clone.mjs';
@@ -76,6 +77,8 @@ export const readSharing = (gitDir) => readRecord(gitDir, SHARING, (raw) => {
   const { last } = raw;
   return { url: raw.url, name: raw.name, ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}) };
 });
+/** Whether it is shared, told at once. @param {string} gitDir */
+export const isSharing = (gitDir) => existsSync(join(gitDir, SHARING));
 /** @param {string} gitDir @param {Sharing | null} sharing */
 export const writeSharing = (gitDir, sharing) => (sharing ? writeRecord(gitDir, SHARING, sharing) : dropRecord(gitDir, SHARING));
 

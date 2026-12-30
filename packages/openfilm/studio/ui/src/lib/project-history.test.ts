@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   autoFailedText, changeParts, counted, daysLeft, fileNames, filterHistoryVersions, HISTORY_VERSION_TYPES, historyApi, historyErrorKey, historyErrorText,
-  historyMoved, historyProgressOf, historyVersionType, isAutomatic, listed, normalizeHistory, sentences, versionLabel,
+  historyMoved, historyProgressOf, historyVersionType, isAutomatic, listed, normalizeHistory, notSent, sentences, versionLabel,
   type Summary, type Version,
 } from './project-history.ts';
 import { LANGUAGES } from '../i18n/index.ts';
 
-const version = (v: Partial<Version>): Version => ({ commit: 'c', parents: [], at: 0, kind: 'named', name: '', restored: null, told: null, ...v });
+const version = (v: Partial<Version>): Version => ({ commit: 'c', parents: [], at: 0, kind: 'named', name: '', restored: null, told: null, by: '', shared: false, ...v });
 const summary = (s: Partial<Summary>): Summary => ({ scenes: { added: 0, removed: 0, edited: 0 }, sounds: { added: 0, removed: 0, edited: 0 }, stage: false, other: false, ...s });
 
 test('the server\'s answer is checked: what cannot be read is left out, not drawn empty', () => {
@@ -31,6 +31,15 @@ test('the server\'s answer is checked: what cannot be read is left out, not draw
   const told = normalizeHistory({ status: {}, versions: [{ commit: 'a', told: { files: 3, scenes: { added: 1, edited: 'x' }, stage: true } }], autoFailed: '' });
   assert.deepEqual(told?.versions[0].told, { files: 3, summary: summary({ scenes: { added: 1, removed: 0, edited: 0 }, stage: true }) });
   assert.equal(told?.autoFailed, '', 'it fails, for a reason with no word of its own');
+});
+
+test('what a sync would send: the versions the project is made of that the shared film has not', () => {
+  const all = [
+    version({ commit: 'joined', parents: ['mine', 'theirs'] }), version({ commit: 'mine', parents: ['base'] }), version({ commit: 'theirs', parents: ['base'], shared: true }),
+    version({ commit: 'aside', parents: ['base'] }), version({ commit: 'base', shared: true }),
+  ];
+  assert.deepEqual([...notSent(all, 'joined')].sort(), ['joined', 'mine'], 'one kept aside before going back is not on its way');
+  assert.deepEqual([...notSent(all, null)], []);
 });
 
 test('a version is called by its message, else by what it is', () => {

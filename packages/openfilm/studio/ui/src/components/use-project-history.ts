@@ -16,6 +16,7 @@ import { projectEvents } from '@/api';
 import { useT } from '@/i18n';
 import {
   historyApi, historyErrorText, historyProgressOf, type HistoryProgress, type HistoryResult, type HistoryState, type Refused, type Restored,
+  type Sharing, type SyncChoice, type Synced,
 } from '@/lib/project-history';
 import { formatBytes } from '@/lib/project-sources';
 
@@ -54,6 +55,15 @@ export interface ProjectHistory {
   recover: (commits: string[]) => Promise<boolean>;
   /** The deleted ones gone for good: how many, and the room that gives back. */
   empty: () => Promise<HistoryResult<{ versions: number; bytes: number }>>;
+  /** Where the film is shared; null: it is not; undefined: not known yet. */
+  sharing: Sharing | null | undefined;
+  /** Why the shared film could not be looked at the last time. */
+  sharingTrouble: Refused | null;
+  /** How it stands there now. */
+  lookSharing: () => Promise<void>;
+  share: (url: string | null) => Promise<HistoryResult<{ sharing: Sharing | null }>>;
+  sync: (how: { choices?: SyncChoice[]; back?: string }) => Promise<HistoryResult<Synced>>;
+  undoSync: () => Promise<HistoryResult<Restored>>;
 }
 
 export function useProjectHistory(projectId: string, {
@@ -71,16 +81,21 @@ export function useProjectHistory(projectId: string, {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [progress, setProgress] = React.useState<HistoryProgress | null>(null);
+  const [sharing, setSharing] = React.useState<Sharing | null | undefined>(undefined);
+  const [sharingTrouble, setSharingTrouble] = React.useState<Refused | null>(null);
   /* a ref as well as state: a second click lands before React re-renders */
   const inFlight = React.useRef(false);
   const limit = React.useRef(PAGE);
   /* the newest reading asked for: an older one that answers later is not shown over it, nor one of another project */
   const asked = React.useRef(0);
+  const shownProject = React.useRef(projectId);
+  shownProject.current = projectId;
 
   const refresh = React.useCallback(async () => {
     const ask = ++asked.current;
-    const fresh = await historyApi.load(projectId, limit.current);
+    const [fresh, shared] = await Promise.all([historyApi.load(projectId, limit.current), historyApi.sharing(projectId)]);
     if (ask !== asked.current) return;
+    if (shared.ok) setSharing(shared.body.sharing);
     /* not loaded: keep what is shown; one hiccup should not empty the panel */
     if (fresh.state) setState(fresh.state);
     setError(fresh.error);
@@ -88,9 +103,18 @@ export function useProjectHistory(projectId: string, {
     if (!inFlight.current) setProgress(null);
   }, [projectId]);
 
+  const lookSharing = React.useCallback(async () => {
+    const result = await historyApi.sharing(projectId, true);
+    if (shownProject.current !== projectId) return;
+    setSharingTrouble(result.ok ? null : result);
+    if (result.ok) setSharing(result.body.sharing);
+  }, [projectId]);
+
   React.useEffect(() => {
     setState(null);
     setError(null);
+    setSharing(undefined);
+    setSharingTrouble(null);
     limit.current = PAGE;
     void refresh();
   }, [refresh]);
@@ -142,5 +166,11 @@ export function useProjectHistory(projectId: string, {
     delete: async (commits) => (await act('delete', () => historyApi.delete(projectId, commits))).ok,
     recover: async (commits) => (await act('recover', () => historyApi.recover(projectId, commits))).ok,
     empty: () => act('empty', () => historyApi.empty(projectId)),
+    sharing,
+    sharingTrouble,
+    lookSharing,
+    share: (url) => act('share', async () => { const r = await historyApi.share(projectId, url); if (r.ok) setSharingTrouble(null); return r; }),
+    sync: (how) => change('sync', async () => { const r = await historyApi.sync(projectId, how); if (r.ok) setSharingTrouble(null); return r; }),
+    undoSync: () => change('sync', () => historyApi.undoSync(projectId)),
   };
 }

@@ -61,7 +61,7 @@ export function useHistoryWindow(projectId: string, { available, projectName, on
   const button = available ? <ProjectHistoryButton open={open} onClick={toggle} className={className} /> : null;
   const over = (
     <ProjectHistoryControls projectId={projectId} projectName={projectName} history={history} open={open && available}
-      onClose={() => setOpen(false)}
+      onClose={() => setOpen(false)} onError={onError}
       onOpenProject={(id) => { setOpen(false); if (studioHost?.tabs) studioHost.tabs.open(id); else openProject(id); }} />
   );
   return { button, over };

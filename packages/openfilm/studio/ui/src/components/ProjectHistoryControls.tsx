@@ -37,6 +37,7 @@ import {
   historyVersionType,
   isAutomatic,
   listed,
+  notSent,
   sentences,
   versionLabel,
   type Change,
@@ -54,6 +55,7 @@ import { usePart } from '@/studio/parts';
 import { CardButton } from './Card';
 import { LARGE_DIALOG, LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SIDE } from './dialog-chrome';
 import { Ask, FileRow, useKeysKept, VersionRow } from './ProjectHistoryParts';
+import { useSharing } from './ProjectHistorySharing';
 import { SettingsSwitch } from './settings/ui';
 import { Tooltip } from './Tooltip';
 import { cannotKeep, type ProjectHistory } from './use-project-history';
@@ -73,7 +75,10 @@ function progressText(progress: HistoryProgress, t: Translate): string {
     store: 'versions.progressStore',
     write: 'versions.progressWrite',
     migrate: 'versions.progressMigrate',
+    get: 'versions.progressGet',
+    send: 'versions.progressSend',
   }[progress.phase];
+  if (progress.phase === 'get' || progress.phase === 'send') return t(key).replace('{done}', formatBytes(progress.done)).replace('{total}', formatBytes(progress.total));
   return t(key).replace('{done}', String(progress.done)).replace('{total}', String(progress.total));
 }
 
@@ -110,6 +115,7 @@ export function ProjectHistoryControls({
   open,
   onClose,
   onOpenProject,
+  onError,
 }: {
   projectId: string;
   projectName: string;
@@ -117,12 +123,14 @@ export function ProjectHistoryControls({
   open: boolean;
   onClose: () => void;
   onOpenProject: (id: string) => void;
+  /** A failed action, in a sentence for the person. */
+  onError: (message: string) => void;
 }) {
   /* a version shown as it plays, as the plugin that plays the project's work draws it (studio/parts `history.preview`) */
   const VersionPreview = usePart('history.preview');
   const t = useT();
   const language = useLanguage();
-  const { state, busy, progress, refresh } = history;
+  const { state, busy, progress, refresh, lookSharing } = history;
   const [autoVersions, setAutoVersions] = React.useState<boolean | null>(null);
   const [savingAutoVersions, setSavingAutoVersions] = React.useState(false);
   const [autoVersionsError, setAutoVersionsError] = React.useState(false);
@@ -155,10 +163,11 @@ export function ProjectHistoryControls({
   const panel = React.useRef<HTMLDivElement>(null);
   const close = React.useRef(onClose);
   close.current = onClose;
-  const dialogRef = React.useRef(dialog);
-  dialogRef.current = dialog;
+  const dialogRef = React.useRef<unknown>(null);
   const status = state?.status;
   const changes = status?.changes;
+  const shared = useSharing({ projectId, projectName, history, unsaved: !!changes, say: setNotice, onError });
+  dialogRef.current = dialog ?? shared.question;
   const listState = deletedView ? deletedState : state;
   const all = React.useMemo(() => listState?.versions ?? [], [listState]);
   // Search and type filters never change the selected video or remove the current-editing entry.
@@ -263,8 +272,8 @@ export function ProjectHistoryControls({
   }, [filtersOpen]);
 
   React.useEffect(() => {
-    if (open) void refresh();
-  }, [open, refresh]);
+    if (open) void refresh().then(lookSharing);
+  }, [open, refresh, lookSharing]);
   React.useEffect(() => {
     if (!open || savingAutoVersions) return;
     let live = true;
@@ -333,7 +342,7 @@ export function ProjectHistoryControls({
       previous?.focus();
     };
   }, [open]);
-  useKeysKept(panel, open && !dialog);
+  useKeysKept(panel, open && !dialog && !shared.question);
   const commit = selectedVersion?.commit ?? null;
   React.useEffect(() => {
     if (!open || !commit || deletedView) return;
@@ -504,6 +513,7 @@ export function ProjectHistoryControls({
     const from = working ? (f.change === 'added' ? null : status?.head) : commit;
     return from ? { label: t(working ? 'versions.revertFile' : 'versions.restoreFile'), disabled: !!busy, run: () => void fileBack(from, f.path) } : undefined;
   };
+  const unsent = history.sharing ? notSent(all, status?.head ?? null) : null;
   let previousDay = '';
   return (
     <>
@@ -698,7 +708,8 @@ export function ProjectHistoryControls({
                         name={label(v)}
                         time={v.at > 0 ? dates.clock.format(v.at) : ''}
                         said={left !== null ? (left ? counting('versions.daysLeft', left) : t('versions.lastDay')) : changed(v.told?.summary, v.told?.files ?? 0)}
-                        badge={inUse ? t('versions.inUse') : undefined}
+                        by={v.by}
+                        badges={[inUse && t('versions.inUse'), !deletedView && unsent?.has(v.commit) && t('versions.notSent')].filter((x): x is string => !!x)}
                         small={isAutomatic(v)}
                         chosen={selectedVersion?.commit === v.commit}
                         select={selecting ? {
@@ -767,6 +778,7 @@ export function ProjectHistoryControls({
               ) : null}
               {working && state && !deletedView ? (
                 <div className="shrink-0 border-t border-[var(--border)] p-3">
+                  {shared.box}
                   <button
                     type="button"
                     disabled={!!busy || !changes}
@@ -969,6 +981,7 @@ export function ProjectHistoryControls({
         </div>,
         document.body
       )}
+      {shared.question}
       {dialog && ask ? (
         <Ask
           key={dialog.kind}

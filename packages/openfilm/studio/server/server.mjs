@@ -38,7 +38,9 @@ import {
   status as historyStatus, versionChanges,
 } from './history.mjs';
 import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
-import { isShared, openShared, shareAt, sharingStatus, sync, undoSync } from './history-sync.mjs';
+import { isSharing } from './history-records.mjs';
+import { historyDir } from './history-open.mjs';
+import { addressFor, isShared, openShared, shareAt, sharingStatus, sync, undoSync } from './history-sync.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -277,7 +279,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     for (const p of pluginStates()) if (!p.on && p.program && !p.service) pluginHost.stop(`openfilm/${p.id}`);
   };
   const watchers = createWatchers({ follows: () => follows, onChange: (root, e) => {
-    if (e.type === 'files' || (e.type === 'followed' && !e.missing)) autoVersions.changed(root);
+    if (e.type === 'files' || (e.type === 'followed' && !e.missing)) autoVersions.changed(historyRoot(root));
     if (e.type === 'files') mediaIndex.soon(root);
   } });
   /* who wrote what while an agent's turns run in a project (turn-journal.mjs): a turn's record keeps its own writes */
@@ -361,7 +363,20 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** The project at `root`'s history changed: its pages hear of it. `moved`: the folder's files were put back as a version
       had them, the plugins' state too (a canvas's boards, history.mjs workbenchState), so every workbench reads what it
       shows again (its `restored`), its undo starting there. */
-  const historyChanged = (/** @type {string} */ root, { moved = false } = {}) => watchers.emit(root, { type: 'history', ...(moved ? { moved: true } : {}) });
+  const historyChanged = (/** @type {string} */ root, { moved = false } = {}) => tellHistory(root, { type: 'history', ...(moved ? { moved: true } : {}) });
+  /** Said to every page the history at `root` is of: a film's other timelines too, whose files its versions have. @param {string} root @param {object} event */
+  const tellHistory = (root, event) => { for (const at of new Set([root, ...watchers.roots().filter((x) => wholeOf(x) === root)])) watchers.emit(at, /** @type {any} */ (event)); };
+  /** The folder of the whole film a folder is a timeline of (plugin-hooks.mjs history `whole`), itself when it is none: known once a history was asked for, as every page does. */
+  let wholeOf = (/** @type {string} */ root) => root;
+  /** A film several people share has one history, whichever of its timelines is shown; else each folder has its own. */
+  const historyRoot = (/** @type {string} */ root) => { const whole = wholeOf(root); return whole !== root && isSharing(historyDir(whole)) ? whole : root; };
+  /** The project whose history an action on `project`'s is of: an agent's turns are of the folder it works in. @param {{ id: string, path: string }} project @param {string | undefined} action */
+  const historyProject = async (project, action) => {
+    const hooks = await historyHooks();
+    wholeOf = (root) => hooks.map((h) => h.whole?.(root)).find((found) => found) ?? root;
+    const root = action === 'turns' ? project.path : action === 'sharing' || action === 'sync' ? wholeOf(project.path) : historyRoot(project.path);
+    return root === project.path ? project : await projectNamed(root, { unlisted: true }) ?? await openProject(root);
+  };
   /* An editor follows the jobs it asked for until its files, film or preferences change. Bound the scans kept
      for windows that leave without asking again. A stale token simply starts a fresh scan. */
   /** @type {Map<string, { root: string, height: number, on: boolean, next: ReturnType<typeof proxyScan> }>} */
@@ -2306,6 +2321,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/sharing[?look=1]         where the film is shared, how many versions are to send and to get (`look`:
                                                  asked there now) → { sharing: { url, name, send, get, undo } | null }
+         GET    history/sharing?suggest=<name>   the address a film of that name would be shared at → { url }
          POST   history/sharing  { url }         shared at a private repository of GitHub's, made when there is none; null: no more
          POST   history/sync     { choices?, back? }   this film and the shared one made the same (history-sync.mjs)
                                                  → { sent, got, before } | { conflicts } | { back, parts }: to be asked first
@@ -2324,53 +2340,54 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        phase, done, total }). */
     if (parts[2] === 'history') {
       const history = parts.slice(3);
+      const of = await historyProject(project, history[0]);
       /** @param {string} op */
-      const onProgress = (op) => (/** @type {{ phase: string, done: number, total: number }} */ p) => watchers.emit(project.path, { type: 'history-progress', op, ...p });
+      const onProgress = (op) => (/** @type {{ phase: string, done: number, total: number }} */ p) => tellHistory(of.path, { type: 'history-progress', op, ...p });
       if (!history.length && req.method === 'GET') {
         const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 1000);
-        const [state, { versions, more, deletedCount }] = await Promise.all([historyStatus(project.path, { onProgress: onProgress('load') }), log(project.path, { limit, deleted: url.searchParams.get('deleted') === '1', includeDeletedCount: true })]);
-        const failing = autoVersions.failing(project.path);
+        const [state, { versions, more, deletedCount }] = await Promise.all([historyStatus(of.path, { onProgress: onProgress('load') }), log(of.path, { limit, deleted: url.searchParams.get('deleted') === '1', includeDeletedCount: true })]);
+        const failing = autoVersions.failing(of.path);
         return json(res, 200, { status: state, versions, more, deletedCount, ...(failing ? { autoFailed: errorCode(failing) } : {}) });
       }
-      if (history[0] === 'versions' && history.length === 2 && req.method === 'GET') return json(res, 200, await versionChanges(project.path, history[1]));
-      if (history[0] === 'size' && history.length === 1 && req.method === 'GET') return json(res, 200, await historySize(project.path));
+      if (history[0] === 'versions' && history.length === 2 && req.method === 'GET') return json(res, 200, await versionChanges(of.path, history[1]));
+      if (history[0] === 'size' && history.length === 1 && req.method === 'GET') return json(res, 200, await historySize(of.path));
       if (history[0] === 'versions' && history.length === 3 && history[2] === 'preview' && req.method === 'GET') {
-        const snapshot = await historyPreviews.get(project.path, history[1]);
+        const snapshot = await historyPreviews.get(of.path, history[1]);
         /* what the plugins show of it (plugin-hooks.mjs history `preview`: the film's doc) */
         const shown = {};
         for (const hooks of await historyHooks()) if (hooks.preview) Object.assign(shown, await hooks.preview(snapshot.path));
         return json(res, 200, {
-          folder: pages.folderUrl({ id: `${project.id}/history/${history[1]}`, path: snapshot.path }),
+          folder: pages.folderUrl({ id: `${of.id}/history/${history[1]}`, path: snapshot.path }),
           ...shown, missing: snapshot.missing,
         });
       }
       if (history[0] === 'save' && req.method === 'POST') {
         const { message } = /** @type {{ message?: string }} */ (await readJson(req));
         /* what the plugins have of the folder not settled yet is settled first (plugin-hooks.mjs `settle`), so the version has it */
-        for (const hooks of await historyHooks()) await hooks.settle?.(project.path);
+        for (const hooks of await historyHooks()) await hooks.settle?.(of.path);
         /** @type {string[]} */
         const unkept = [];
-        const sha = await saveVersion(project.path, { message: String(message ?? ''), unkept: (path) => unkept.push(path), onProgress: onProgress('save') });
-        historyChanged(project.path);
-        tidySoon(project.path);
+        const sha = await saveVersion(of.path, { message: String(message ?? ''), unkept: (path) => unkept.push(path), onProgress: onProgress('save') });
+        historyChanged(of.path);
+        tidySoon(of.path);
         return json(res, 200, { commit: sha, ...(unkept.length ? { unkept } : {}) });
       }
       if (history[0] === 'name' && history.length === 1 && req.method === 'POST') {
         const { commit: target, name } = /** @type {{ commit?: string, name?: unknown }} */ (await readJson(req));
-        const done = await nameVersion(project.path, String(target ?? ''), name);
-        historyChanged(project.path);
+        const done = await nameVersion(of.path, String(target ?? ''), name);
+        historyChanged(of.path);
         return json(res, 200, done);
       }
       if (history[0] === 'empty' && history.length === 1 && req.method === 'POST') {
-        const done = await emptyDeleted(project.path);
-        historyChanged(project.path);
+        const done = await emptyDeleted(of.path);
+        historyChanged(of.path);
         return json(res, 200, done);
       }
       if ((history[0] === 'delete' || history[0] === 'recover') && history.length === 1 && req.method === 'POST') {
         const { commits } = /** @type {{ commits?: unknown }} */ (await readJson(req));
-        const done = history[0] === 'delete' ? await deleteVersions(project.path, commits) : await recoverVersions(project.path, commits);
-        if (history[0] === 'delete') await historyPreviews.invalidate(project.path, done.commits);
-        historyChanged(project.path);
+        const done = history[0] === 'delete' ? await deleteVersions(of.path, commits) : await recoverVersions(of.path, commits);
+        if (history[0] === 'delete') await historyPreviews.invalidate(of.path, done.commits);
+        historyChanged(of.path);
         return json(res, 200, done);
       }
       /* the folder's files put back as a version had them. A write of an agent's not merged with the person's edits yet is
@@ -2382,50 +2399,52 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          version that holds what was there */
       const putBack = async (/** @type {string[] | null} */ paths, /** @type {(replacing: () => void) => Promise<object>} */ run) => {
         const told = await historyHooks();
-        for (const hooks of told) await Promise.resolve(hooks.settle?.(project.path)).catch(() => {});
+        for (const hooks of told) await Promise.resolve(hooks.settle?.(of.path)).catch(() => {});
         let moved = false;
         try {
-          const done = await run(() => { moved = true; for (const hooks of told) hooks.replaced?.(project.path, paths); });
+          const done = await run(() => { moved = true; for (const hooks of told) hooks.replaced?.(of.path, paths); });
           return json(res, 200, { ...done, ...(await openedByPlugins(project.path, { folder: pages.folderUrl(project) })) });
-        } finally { historyChanged(project.path, { moved }); }
+        } finally { historyChanged(of.path, { moved }); }
       };
       if (history[0] === 'discard' && req.method === 'POST') {
         const { discard } = /** @type {{ discard?: boolean }} */ (await readJson(req).catch(() => ({})) ?? {});
-        return putBack(null, (replacing) => discardChanges(project.path, { discard: discard === true, replacing, onProgress: onProgress('discard') }));
+        return putBack(null, (replacing) => discardChanges(of.path, { discard: discard === true, replacing, onProgress: onProgress('discard') }));
       }
       if (history[0] === 'checkout' && req.method === 'POST') {
         const { commit: target, discard } = /** @type {{ commit?: string, discard?: boolean }} */ (await readJson(req));
-        return putBack(null, (replacing) => checkoutVersion(project.path, String(target ?? ''), { discard: discard === true, replacing, onProgress: onProgress('checkout') }));
+        return putBack(null, (replacing) => checkoutVersion(of.path, String(target ?? ''), { discard: discard === true, replacing, onProgress: onProgress('checkout') }));
       }
       if (history[0] === 'files' && history.length === 1 && req.method === 'POST') {
         const { commit: target, paths, exact } = /** @type {{ commit?: string, paths?: unknown, exact?: boolean }} */ (await readJson(req));
         const wanted = Array.isArray(paths) ? paths.filter((path) => typeof path === 'string') : [];
-        return putBack(wanted, (replacing) => restoreFiles(project.path, String(target ?? ''), wanted, { exact: exact === true, replacing, onProgress: onProgress('restore') }));
+        return putBack(wanted, (replacing) => restoreFiles(of.path, String(target ?? ''), wanted, { exact: exact === true, replacing, onProgress: onProgress('restore') }));
       }
       if (history[0] === 'lost' && history.length === 1 && req.method === 'POST') {
         const { commit: target } = /** @type {{ commit?: string }} */ (await readJson(req));
-        return putBack(null, (replacing) => restoreLost(project.path, String(target ?? ''), { replacing, onProgress: onProgress('restore') }));
+        return putBack(null, (replacing) => restoreLost(of.path, String(target ?? ''), { replacing, onProgress: onProgress('restore') }));
       }
       /* the film shared with others (history-sync.mjs) */
       if (history[0] === 'sharing' && history.length === 1) {
-        if (req.method === 'GET') return json(res, 200, { sharing: await sharingStatus(project.path, { look: url.searchParams.get('look') === '1' }) });
+        const suggest = url.searchParams.get('suggest');
+        if (req.method === 'GET' && suggest !== null) return json(res, 200, { url: await addressFor(suggest) });
+        if (req.method === 'GET') return json(res, 200, { sharing: await sharingStatus(of.path, { look: url.searchParams.get('look') === '1' }) });
         if (req.method === 'POST') {
           const { url: address } = /** @type {{ url?: unknown }} */ (await readJson(req));
-          await shareAt(project.path, { url: typeof address === 'string' && address.trim() ? address.trim() : null });
-          historyChanged(project.path);
-          return json(res, 200, { sharing: await sharingStatus(project.path) });
+          await shareAt(of.path, { url: typeof address === 'string' && address.trim() ? address.trim() : null });
+          historyChanged(of.path);
+          return json(res, 200, { sharing: await sharingStatus(of.path) });
         }
       }
       if (history[0] === 'sync' && history.length === 1 && req.method === 'POST') {
         const { choices, back } = /** @type {{ choices?: unknown, back?: unknown }} */ (await readJson(req).catch(() => ({})) ?? {});
         const chosen = (Array.isArray(choices) ? choices : []).filter((c) => typeof c?.path === 'string' && (c.keep === 'mine' || c.keep === 'theirs'));
-        return putBack(null, (replacing) => sync(project.path, {
+        return putBack(null, (replacing) => sync(of.path, {
           choices: chosen, ...(typeof back === 'string' ? { back } : {}), replacing, onProgress: onProgress('sync'),
-          settle: async () => { for (const hooks of await historyHooks()) await Promise.resolve(hooks.settle?.(project.path)).catch(() => {}); },
+          settle: async () => { for (const hooks of await historyHooks()) await Promise.resolve(hooks.settle?.(of.path)).catch(() => {}); },
         }));
       }
       if (history[0] === 'sync' && history[1] === 'undo' && history.length === 2 && req.method === 'POST') {
-        return putBack(null, (replacing) => undoSync(project.path, { replacing, onProgress: onProgress('sync') }));
+        return putBack(null, (replacing) => undoSync(of.path, { replacing, onProgress: onProgress('sync') }));
       }
       /* an agent's turns (history-turns.mjs): kept by the app as each settles, listed (its chat offers Undo on those), undone */
       if (history[0] === 'turns' && history.length === 1 && req.method === 'GET') return json(res, 200, { turns: await turnsKept(project.path) });
@@ -2468,7 +2487,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const { commit: target, name } = /** @type {{ commit?: string, name?: string }} */ (await readJson(req));
         const left = { missing: /** @type {string[]} */ ([]), failed: /** @type {{ path: string }[]} */ ([]) };
         const copy = await createProject(String(name ?? '').trim() || `${project.name} copy`, async (folder) => {
-          Object.assign(left, await copyVersion(project.path, String(target ?? ''), folder, { onProgress: onProgress('copy') }));
+          Object.assign(left, await copyVersion(of.path, String(target ?? ''), folder, { onProgress: onProgress('copy') }));
         });
         await tellPlugins('created', [copy.path, {}]);
         return json(res, 200, { project: copy, ...left });

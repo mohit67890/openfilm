@@ -128,6 +128,9 @@ const caller = (token, { api }) => async (/** @type {string} */ path, /** @type 
   return text ? JSON.parse(text) : null;
 };
 
+/** The account's name in addresses. @param {string} token @returns {Promise<string>} */
+export const loginOf = async (token) => (await caller(token, GITHUB)('/user')).login;
+
 /**
  * The repository a film is shared in, looked at before anything goes there: private, and this account may add to it.
  * `make`: made, private, when the person has none of that name. → what this account is called there.

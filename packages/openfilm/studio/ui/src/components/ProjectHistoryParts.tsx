@@ -12,15 +12,17 @@ const ICONS: Record<HistoryVersionType, typeof Save> = { manual: Save, auto: Clo
  * A version in the list: its name, when it was saved and what it changed. `small`: one made on its own, on one line,
  * so the versions the person saved stand out among them.
  */
-export function VersionRow({ version, type, name, time, said, badge, small, chosen, select, onOpen }: {
+export function VersionRow({ version, type, name, time, by, said, badges, small, chosen, select, onOpen }: {
   version: Version;
   type: HistoryVersionType;
   name: string;
   time: string;
+  /** Whose work it is, in a shared film; '': not said. */
+  by: string;
   /** What it changed, or how long a deleted one is still there. */
   said: string;
-  /** The version the project is at. */
-  badge?: string;
+  /** What marks it out: the project is at it, it is not sent to the others yet. */
+  badges: string[];
   small: boolean;
   chosen: boolean;
   /** Versions are being picked: its box, `why` it cannot be when it cannot. */
@@ -28,9 +30,10 @@ export function VersionRow({ version, type, name, time, said, badge, small, chos
   onOpen: () => void;
 }) {
   const Icon = version.name && type === 'manual' ? Bookmark : ICONS[type];
-  const mark = badge ? (
-    <span className="shrink-0 rounded bg-[var(--bg-field)] px-1.5 text-[9px] leading-[17px] text-[var(--text-muted)]">{badge}</span>
-  ) : null;
+  const mark = badges.length ? badges.map((badge) => (
+    <span key={badge} className="shrink-0 rounded bg-[var(--bg-field)] px-1.5 text-[9px] leading-[17px] text-[var(--text-muted)]">{badge}</span>
+  )) : null;
+  const told = [by, said].filter(Boolean).join(' · ');
   return (
     <div className="flex items-start gap-1">
       {select ? (
@@ -51,11 +54,11 @@ export function VersionRow({ version, type, name, time, said, badge, small, chos
         {small ? (
           <>
             <span className="flex w-7 shrink-0 justify-center text-[var(--text-faint)]"><Icon size={11} /></span>
-            <span className={`min-w-0 flex-1 truncate text-[11px] leading-[18px] ${chosen ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`} title={said ? `${name} · ${said}` : name}>
+            <span className={`min-w-0 flex-1 truncate text-[11px] leading-[18px] ${chosen ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`} title={told ? `${name} · ${told}` : name}>
               <span className="tabular-nums">{time}</span>
               <span aria-hidden> · </span>
               <span>{name}</span>
-              {said ? <><span aria-hidden> · </span><span>{said}</span></> : null}
+              {told ? <><span aria-hidden> · </span><span>{told}</span></> : null}
             </span>
             {mark}
           </>
@@ -66,9 +69,9 @@ export function VersionRow({ version, type, name, time, said, badge, small, chos
               <span className={`line-clamp-2 break-words text-[12px] font-medium leading-relaxed ${chosen ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} title={name}>{name}</span>
               <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] leading-relaxed text-[var(--text-faint)]">
                 <span className="tabular-nums">{time}</span>
-                {said ? <><span aria-hidden>·</span><span className="min-w-0 break-words">{said}</span></> : null}
+                {told ? <><span aria-hidden>·</span><span className="min-w-0 break-words">{told}</span></> : null}
               </span>
-              {mark ? <span className="mt-1.5 flex">{mark}</span> : null}
+              {mark ? <span className="mt-1.5 flex gap-1">{mark}</span> : null}
             </span>
           </>
         )}
@@ -124,6 +127,7 @@ export function Ask({
   actions,
   careful = false,
   onCancel,
+  children,
 }: {
   title: string;
   body?: string;
@@ -136,6 +140,8 @@ export function Ask({
   }>;
   careful?: boolean;
   onCancel: () => void;
+  /** What is chosen among, between the words and the buttons. */
+  children?: React.ReactNode;
 }) {
   const field = React.useRef<HTMLInputElement>(null);
   const first = React.useRef<HTMLButtonElement>(null);
@@ -210,6 +216,7 @@ export function Ask({
               />
             </form>
           ) : null}
+          {children}
           <CardActions className="flex-wrap">
             {actions.map((a, i) => (
               <CardButton

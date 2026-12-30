@@ -41,10 +41,10 @@ export interface HistoryStatus {
   /** the folder has no film.html: there is nothing to save, and restoring a version brings back only film.html */
   lost?: string[];
 }
-/** How far an action is: `phase` reading the files, keeping media, writing files, or updating the history. */
-export interface HistoryProgress { op: string; phase: 'scan' | 'store' | 'write' | 'migrate'; done: number; total: number }
+/** How far an action is: `phase` reading the files, keeping media, writing files, updating the history, or (in bytes) media coming and going. */
+export interface HistoryProgress { op: string; phase: 'scan' | 'store' | 'write' | 'migrate' | 'get' | 'send'; done: number; total: number }
 /** What a version is (history.mjs Kind). */
-export type VersionKind = 'named' | 'saved' | 'auto' | 'agent' | 'before-restore' | 'restore' | 'upgrade' | 'parked';
+export type VersionKind = 'named' | 'saved' | 'auto' | 'agent' | 'before-restore' | 'restore' | 'upgrade' | 'parked' | 'sync' | 'joined';
 export interface Version {
   commit: string;
   parents: string[];
@@ -56,7 +56,18 @@ export interface Version {
   restored: string | null;
   /** what it changed; null: an earlier edition's, which did not say */
   told: { files: number; summary: Summary } | null;
+  /** whose work it is, in a film that is shared; '': not said */
+  by: string;
+  /** the shared film has it (false too when the film is not shared) */
+  shared: boolean;
 }
+/** Where a film is shared, and how many versions are to go there and to come from it; `undo`: the last sync can be taken back. */
+export interface Sharing { url: string; send: number; get: number; undo: boolean }
+/** A timeline, or a file, two people changed (history-sync.mjs): `by`, who else; `gone`, the side that deleted it. */
+export interface Conflict { key: string; name: string; by: string; files: Array<{ path: string; mine: string | null; theirs: string | null }>; gone?: 'mine' | 'theirs' }
+export type SyncChoice = Conflict['files'][number] & { keep: 'mine' | 'theirs' };
+/** What came of a sync: done, or what has to be asked first. */
+export type Synced = { sent: number; got: number; before: string | null } | { conflicts: Conflict[] } | { back: string; parts: string[] };
 export interface HistoryState {
   status: HistoryStatus;
   versions: Version[];
@@ -68,7 +79,7 @@ export interface HistoryState {
 /** The room the versions take: all of them, the deleted ones; for how long a deleted one is kept (null: until the person empties them), and until when each. */
 export interface HistorySize { bytes: number; deleted: number; keepDays: number | null; until: Record<string, number> }
 
-const KINDS = new Set<VersionKind>(['named', 'saved', 'auto', 'agent', 'before-restore', 'restore', 'upgrade', 'parked']);
+const KINDS = new Set<VersionKind>(['named', 'saved', 'auto', 'agent', 'before-restore', 'restore', 'upgrade', 'parked', 'sync', 'joined']);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const counts = (raw: unknown): Counts => {
   const c = (raw ?? {}) as Record<string, unknown>;
@@ -105,6 +116,8 @@ export function normalizeHistory(raw: unknown): HistoryState | null {
       name: text(r.name),
       restored: typeof r.restored === 'string' && r.restored ? r.restored : null,
       told: told && typeof told === 'object' ? { files: num(told.files), summary: summaryOf(told) } : null,
+      by: text(r.by),
+      shared: r.shared === true,
     }];
   });
   return {
@@ -134,21 +147,37 @@ export function versionLabel(v: Version, all: readonly Version[]): { key: string
     case 'agent': return { key: 'versions.kindAgent' };
     case 'before-restore': return { key: 'versions.kindBeforeRestore' };
     case 'upgrade': return { key: 'versions.kindUpgrade' };
+    case 'sync': return { key: 'versions.kindSync' };
+    case 'joined': return { key: 'versions.kindJoined' };
     default: return { key: 'versions.kindSaved' };
   }
 }
 
 /** Saved on its own while they worked, not by the person, who gave it no name since: drawn small in the list. */
-export const isAutomatic = (v: Version) => !v.name && (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade');
+export const isAutomatic = (v: Version) => !v.name && (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade' || v.kind === 'joined');
 
 export const HISTORY_VERSION_TYPES = ['manual', 'auto', 'restore', 'other'] as const;
 export type HistoryVersionType = typeof HISTORY_VERSION_TYPES[number];
 
 /** `restore`: what was there before the person went back, or discarded their changes. */
 export function historyVersionType(v: Version): HistoryVersionType {
-  if (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade') return 'auto';
+  if (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade' || v.kind === 'joined') return 'auto';
   if (v.kind === 'restore' || v.kind === 'before-restore') return 'restore';
   return v.kind === 'parked' ? 'other' : 'manual';
+}
+
+/** The versions a sync would send: those the project is made of that the shared film has not. */
+export function notSent(versions: readonly Version[], head: string | null): Set<string> {
+  const known = new Map(versions.map((v) => [v.commit, v]));
+  const out = new Set<string>();
+  const next = head ? [head] : [];
+  for (let id = next.pop(); id; id = next.pop()) {
+    const v = known.get(id);
+    if (!v || v.shared || out.has(id)) continue;
+    out.add(id);
+    next.push(...v.parents);
+  }
+  return out;
 }
 
 /** Filters affect the list only; the selected preview and the current editing entry remain independent. */
@@ -270,6 +299,14 @@ export const historyApi = {
   delete: (id: string, commits: string[]) => call<{ commits: string[] }>(id, '/delete', 'POST', { commits }),
   recover: (id: string, commits: string[]) => call<{ commits: string[] }>(id, '/recover', 'POST', { commits }),
   empty: (id: string) => call<{ versions: number; bytes: number }>(id, '/empty', 'POST', {}),
+  /** Where the film is shared; `look`: how it stands there now, not when it was last looked at. */
+  sharing: (id: string, look = false) => call<{ sharing: Sharing | null }>(id, `/sharing${look ? '?look=1' : ''}`),
+  /** The address a film of this name would be shared at. */
+  shareAddress: (id: string, name: string) => call<{ url: string }>(id, `/sharing?suggest=${encodeURIComponent(name)}`),
+  /** null: shared no more. */
+  share: (id: string, url: string | null) => call<{ sharing: Sharing | null }>(id, '/sharing', 'POST', { url }),
+  sync: (id: string, how: { choices?: SyncChoice[]; back?: string }) => call<Synced>(id, '/sync', 'POST', how),
+  undoSync: (id: string) => call<Restored>(id, '/sync/undo', 'POST', {}),
 };
 
 /** The codes a refusal comes with, each with its own sentence; what a sentence is about (`{file}`) is in the answer. */
@@ -288,6 +325,23 @@ const ERRORS: Record<string, string> = {
   changed: 'errorChanged',
   newer: 'errorNewer',
   format: 'errorFormat',
+  /* a shared film (history-sync.mjs) */
+  offline: 'errorOffline',
+  'signed-out': 'errorSignedOut',
+  access: 'errorAccess',
+  address: 'errorAddress',
+  public: 'errorPublic',
+  gone: 'errorApart',
+  rewritten: 'errorApart',
+  unrelated: 'errorApart',
+  older: 'errorOlder',
+  linked: 'errorLinked',
+  'missing-media': 'errorMissingMedia',
+  'damaged-media': 'errorDamagedMedia',
+  'unkept-media': 'errorUnkeptMedia',
+  'too-large': 'errorTooLarge',
+  unwritten: 'errorUnwritten',
+  git: 'errorGit',
 };
 
 /** An action refused: why (a code), and what else the server said of it. */
@@ -308,7 +362,8 @@ export function historyErrorText(t: (key: string) => string, result: Refused, si
   return t(historyErrorKey(result))
     .replace('{needs}', size(num(result.body?.needs)))
     .replace('{free}', size(num(result.body?.free)))
-    .replace('{file}', () => text(result.body?.path));
+    .replace('{file}', () => text(result.body?.path))
+    .replace('{files}', () => { const list = paths(result.body?.files); return fileNames('en', list, '+{n}'); });
 }
 
 /** The reasons that stay until someone does something about them: each says what. */
@@ -329,7 +384,7 @@ export function autoFailedText(t: (key: string) => string, language: string, cod
 export function historyProgressOf(raw: unknown): HistoryProgress | null {
   const r = raw as Record<string, unknown> | null;
   if (!r || r.type !== 'history-progress') return null;
-  const phase = r.phase === 'scan' || r.phase === 'store' || r.phase === 'write' || r.phase === 'migrate' ? r.phase : null;
+  const phase = r.phase === 'scan' || r.phase === 'store' || r.phase === 'write' || r.phase === 'migrate' || r.phase === 'get' || r.phase === 'send' ? r.phase : null;
   if (!phase) return null;
   return { op: text(r.op), phase, done: num(r.done), total: num(r.total) };
 }

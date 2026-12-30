@@ -23,6 +23,8 @@
  *   merge                 { [pattern]: (base, ours, theirs) => { text, clash } | null }   how a file it opens merges
  *                                            three ways (`opens`' patterns): a turn undone takes its changes out of
  *                                            what is there now; null when it cannot, and the lines are merged then
+ *   whole(root)           → string | null    the folder of the whole film `root` is a timeline of: one that is shared has
+ *                                            one history, whichever of them is shown
  *   unsaid(path)          → boolean          a file kept with versions only since some edition: going back to one from
  *                                            before leaves it as it is
  *   join(path, base, ours, theirs) → string | null   its own state, changed by two people at once: both (history-sync.mjs)
@@ -126,6 +128,7 @@ import { madeByPrograms, noteFromPrograms, noteSaidByPrograms, programHistoryHoo
  *   settle?: (root: string) => Promise<unknown>,
  *   replaced?: (root: string, paths: readonly string[] | null) => void,
  *   preview?: (root: string) => Promise<Record<string, unknown>>,
+ *   whole?: (root: string) => string | null,
  *   unsaid?: (path: string) => boolean,
  *   join?: (path: string, base: string | null, ours: string, theirs: string) => string | null,
  *   part?: (path: string, read: (path: string) => string | null) => { key: string, name: string } | null,

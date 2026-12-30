@@ -14,7 +14,7 @@ import {
 } from './lib/film-core.mjs';
 import { TOOL_DIR } from 'openfilm/plugin-server';
 import { mergeMarkers, parseMarkers } from './markers.mjs';
-import { timelineName } from './server/timelines.mjs';
+import { timelineName, timelineOuter } from './server/timelines.mjs';
 
 /* what a page may draw with */
 const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
@@ -126,6 +126,7 @@ function joinState(path, base, ours, theirs) {
 
 /** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
+  whole: timelineOuter,
   kept: keptOf,
   /* the same, read from a version's files (an earlier Studio's history brought up to date, history-migrate.mjs) */
   keptIn: (view) => filmClosure(view),

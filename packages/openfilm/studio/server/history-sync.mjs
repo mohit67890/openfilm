@@ -28,7 +28,7 @@ import { readSharing, writeSharing } from './history-records.mjs';
 import { acting, asItIs, historyDir, reading } from './history-open.mjs';
 import { bringBack } from './history-restore.mjs';
 import { SHARED, commitFolder, folderNow, headOf, keptFirst, kindOf, lostNow, messageOf } from './history.mjs';
-import { folderShelf, githubShelf, githubToken, offline, readyRepo, refused } from './history-shelf.mjs';
+import { folderShelf, githubShelf, githubToken, loginOf, offline, readyRepo, refused } from './history-shelf.mjs';
 import { HistoryError, disk, isFull, noRoom, readTree, readVersion, textOf, writeTree } from './history-store.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 
@@ -54,6 +54,8 @@ const MOVING = 3;
 /** A repository on GitHub as `owner/name`; null: not one. @param {string} url */
 export const githubRepo = (url) => /^https:\/\/github\.com\/([A-Za-z0-9][\w.-]*\/[\w.-]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null;
 
+const signedOut = () => new HistoryError('not signed in to GitHub: run `gh auth login`', 401, 'signed-out');
+
 /** What is asked of the place a film is shared: git's address and the way in, its media, and (`make`) what the person is called there. @typedef {{ url: string, env: Record<string, string>, shelf: Shelf, name: string }} Place */
 
 /** @param {string} url @param {{ make?: boolean }} [o] `make`: a repository is made when the person has none there @returns {Promise<Place>} */
@@ -61,7 +63,7 @@ export async function placeOf(url, { make = false } = {}) {
   const repo = githubRepo(url);
   if (repo) {
     const token = await githubToken();
-    if (!token) throw new HistoryError('not signed in to GitHub: run `gh auth login`', 401, 'signed-out');
+    if (!token) throw signedOut();
     const { name } = await readyRepo({ repo, token, make });
     /* the key in git's surroundings, not among its arguments, which other programs can read */
     const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` };
@@ -70,6 +72,15 @@ export async function placeOf(url, { make = false } = {}) {
   /* a folder: for tests, which reach no network */
   if (process.env.OPENFILM_SYNC_FOLDERS === '1' && isAbsolute(url)) return { url, env: {}, shelf: folderShelf(`${url}-media`), name: '' };
   throw new HistoryError('a film is shared in a repository on GitHub: https://github.com/<owner>/<name>', 400, 'address');
+}
+
+/** The address a film called `name` would be shared at: a repository of the person's own. @param {string} name */
+export async function addressFor(name) {
+  if (process.env.OPENFILM_SYNC_FOLDERS === '1') return '';
+  const token = await githubToken();
+  if (!token) throw signedOut();
+  const clean = name.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80) || 'film';
+  return `https://github.com/${await loginOf(token)}/${clean}`;
 }
 
 /** Git, on the project's history, with none of the person's hooks or housekeeping. @param {string} gitDir @param {string[]} args @param {Record<string, string>} env @returns {Promise<{ ok: boolean, out: string, err: string }>} */
