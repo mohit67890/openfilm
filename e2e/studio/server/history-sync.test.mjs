@@ -275,6 +275,16 @@ test('a timeline made the main one by one while the other edits: each edit stays
   await sync(bo, answer(await sync(bo), 'mine'));
   await sync(ana);
   for (const root of [ana, bo]) assert.deepEqual([(await listTimelines(root)).map((t) => [t.name, t.main]), at(root, 'film.html', 'two')], [[['Whole', true]], 11]);
+  /* neither changed anything in the one they kept: no film would be left, so both stay, by their names */
+  const { ana: her, bo: him } = await pair();
+  await makeMainTimeline(her, 'timelines/Clip 2');
+  await deleteTimeline(her, 'timelines/Clip 2');
+  await deleteTimeline(him, 'timelines/Clip 2');
+  for (const root of [her, him, her]) assert.ok('sent' in await sync(root), 'nothing to ask');
+  for (const root of [her, him]) {
+    const has = Object.fromEntries((await listTimelines(root)).map((t) => [t.name, t.folder]));
+    assert.deepEqual([Object.keys(has).sort(), read(root, plays(root, has.Whole, 'one')), read(root, plays(root, has.Second, 'a'))], [['Second', 'Whole'], 'a shot', 'only the second timeline has this']);
+  }
 });
 
 const TITLE = 'assets/title/index.html';

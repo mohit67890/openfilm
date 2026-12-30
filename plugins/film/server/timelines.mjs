@@ -628,7 +628,7 @@ function movedIndex(index, places, to, mainName = '') {
     if (!at) main = name; else if (name !== undefined) names[at] = name;
     if (cameOf(index, from) !== at) came[at] = cameOf(index, from);
   }
-  return { ...rest, ...(main === undefined ? {} : { main }), names, order: places.map((at) => to.get(at) ?? at), ...(Object.keys(came).length ? { came } : {}) };
+  return { ...rest, ...(main === undefined ? {} : { main }), names, order: [...new Set(places.map((at) => to.get(at) ?? at))], ...(Object.keys(came).length ? { came } : {}) };
 }
 
 /** Which timeline is in `folder`: where it was at first. @param {TimelineIndex} index @param {string} folder */
@@ -694,6 +694,7 @@ export async function alignedTimelines(sides) {
 /**
  * A film made of two people's work, where one deleted what the other's is kept of: a timeline that is there again has the
  * name it had (`base`: what both started from), and is the one it was, and when the main one is gone, the first of the others is made it.
+ * When none is left, each deleted what the other kept: those stay.
  * → the texts that are others then, by path (null: none there); null: none is.
  * @param {Side} side @param {Side} base @returns {Promise<Map<string, string | null> | null>}
  */
@@ -707,7 +708,12 @@ export async function mendedTimelines(side, base) {
   }
   if (side.paths.includes(FILM_FILE)) return indexText(index) !== text ? new Map([[INDEX, indexText(index)]]) : null;
   const first = tabsOf(index, folders).find((folder) => folder);
-  const now = first ? await movedTimelines(side, index, swap(first)) : null;
+  if (!first) {
+    const all = base.paths.filter((path) => path === FILM_FILE || TIMELINE_FILM.test(path)).map((path) => path.slice(0, -FILM_FILE.length));
+    const paths = [INDEX, ...all.flatMap((dir) => [FILM_FILE, ...OWN_STATE].map((file) => dir + file))].filter((path) => base.paths.includes(path));
+    return new Map(await Promise.all(paths.map(async (path) => /** @type {[string, string | null]} */ ([path, await base.read(path)]))));
+  }
+  const now = await movedTimelines(side, index, new Map([[first, '']]));
   /* the markers and settings of the one that is gone */
   for (const file of OWN_STATE) now?.set(`${first}/${file}`, null);
   return now;
