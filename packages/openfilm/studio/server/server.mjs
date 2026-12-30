@@ -38,6 +38,7 @@ import {
   status as historyStatus, versionChanges,
 } from './history.mjs';
 import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
+import { isShared, openShared, shareAt, sharingStatus, sync, undoSync } from './history-sync.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -402,6 +403,14 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   /** films fetched from GitHub into the library (fetch-repo.mjs), each opened as a project when it lands */
   const fetches = createFetches({ library: libraryRoot, preview: (root, check) => pages.preview(root, check), open: async (folder) => {
     const project = await openProject(folder);
+    await tellPlugins('created', [project.path, {}]);
+    return project;
+  }, shared: async (url, name, onProgress) => {
+    if (!(await isShared(url))) return null;
+    const project = await createProject(name, async (folder) => {
+      await openShared(folder, { url, onProgress: ({ phase, done, total }) => onProgress(phase === 'get'
+        ? { phase: 'download', bytes: done, total, percent: total ? Math.floor((done / total) * 100) : null } : { phase: 'checkout', percent: total ? Math.floor((done / total) * 100) : null }) });
+    });
     await tellPlugins('created', [project.path, {}]);
     return project;
   } });
@@ -2295,6 +2304,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
                                                    as before it); `exact`: one it does not have goes
          POST   history/lost      { commit }     a file a plugin needs lost: only what may be put back alone, as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
+         GET    history/sharing[?look=1]         where the film is shared, how many versions are to send and to get (`look`:
+                                                 asked there now) → { sharing: { url, name, send, get, undo } | null }
+         POST   history/sharing  { url }         shared at a private repository of GitHub's, made when there is none; null: no more
+         POST   history/sync     { choices?, back? }   this film and the shared one made the same (history-sync.mjs)
+                                                 → { sent, got, before } | { conflicts } | { back, parts }: to be asked first
+         POST   history/sync/undo                the last sync taken back in this folder
          GET    history/turns                    an agent's turns kept (history-turns.mjs) → { turns: [{ turn, at, undone }] }
          POST   history/turns/<turn> { agent?, session?, files }   a settled turn's changed files kept → { files }
          POST   history/turns/<turn>/undo        what it changed taken back, what changed since kept
@@ -2390,6 +2405,27 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (history[0] === 'lost' && history.length === 1 && req.method === 'POST') {
         const { commit: target } = /** @type {{ commit?: string }} */ (await readJson(req));
         return putBack(null, (replacing) => restoreLost(project.path, String(target ?? ''), { replacing, onProgress: onProgress('restore') }));
+      }
+      /* the film shared with others (history-sync.mjs) */
+      if (history[0] === 'sharing' && history.length === 1) {
+        if (req.method === 'GET') return json(res, 200, { sharing: await sharingStatus(project.path, { look: url.searchParams.get('look') === '1' }) });
+        if (req.method === 'POST') {
+          const { url: address } = /** @type {{ url?: unknown }} */ (await readJson(req));
+          await shareAt(project.path, { url: typeof address === 'string' && address.trim() ? address.trim() : null });
+          historyChanged(project.path);
+          return json(res, 200, { sharing: await sharingStatus(project.path) });
+        }
+      }
+      if (history[0] === 'sync' && history.length === 1 && req.method === 'POST') {
+        const { choices, back } = /** @type {{ choices?: unknown, back?: unknown }} */ (await readJson(req).catch(() => ({})) ?? {});
+        const chosen = (Array.isArray(choices) ? choices : []).filter((c) => typeof c?.path === 'string' && (c.keep === 'mine' || c.keep === 'theirs'));
+        return putBack(null, (replacing) => sync(project.path, {
+          choices: chosen, ...(typeof back === 'string' ? { back } : {}), replacing, onProgress: onProgress('sync'),
+          settle: async () => { for (const hooks of await historyHooks()) await Promise.resolve(hooks.settle?.(project.path)).catch(() => {}); },
+        }));
+      }
+      if (history[0] === 'sync' && history[1] === 'undo' && history.length === 2 && req.method === 'POST') {
+        return putBack(null, (replacing) => undoSync(project.path, { replacing, onProgress: onProgress('sync') }));
       }
       /* an agent's turns (history-turns.mjs): kept by the app as each settles, listed (its chat offers Undo on those), undone */
       if (history[0] === 'turns' && history.length === 1 && req.method === 'GET') return json(res, 200, { turns: await turnsKept(project.path) });

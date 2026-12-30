@@ -387,10 +387,11 @@ function freeName(/** @type {string} */ root, /** @type {string} */ name) {
 
 /**
  * The fetches running in Studio, each a job the editor asks after (`get`) until it is done or failed. A finished job
- * is kept a while, then forgotten. `open` makes the fetched folder a project.
- * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
+ * is kept a while, then forgotten. `open` makes the fetched folder a project; `shared`: a film
+ * people share, opened as one (null: it is not).
+ * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, shared?: (url: string, name: string, onProgress: (p: Partial<FetchProgress>) => void) => Promise<{ id: string } | null>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
  */
-export function createFetches({ library, open, preview, maxBytes, timeoutMs }) {
+export function createFetches({ library, open, shared, preview, maxBytes, timeoutMs }) {
   /**
    * @typedef {{ id: string, url: string, label: string, state: 'running' | 'done' | 'failed', phase: FetchProgress['phase'],
    *   percent: number | null, bytes: number, total: number | null, error?: string, code?: string, videoOnly?: boolean, project?: { id: string } }} FetchJob
@@ -412,12 +413,17 @@ export function createFetches({ library, open, preview, maxBytes, timeoutMs }) {
       jobs.set(id, { job, control });
       const fetched = hosted
         ? fetchHostedProject(hosted, { preview, videoOnly, library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), onProgress: (p) => Object.assign(job, p) })
-        : fetchProject(/** @type {RepoSource} */ (source), {
-          library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
-          onProgress: (p) => Object.assign(job, p),
-        });
+        : (async () => {
+          const { host, web, name, tree } = /** @type {RepoSource} */ (source);
+          /* a film people share (history-sync.mjs) is opened as theirs too, tied to it; any other is a copy */
+          const theirs = host === 'github' && !tree ? await shared?.(web, name, (p) => { control.signal.throwIfAborted(); Object.assign(job, p); }) : null;
+          return theirs ?? fetchProject(/** @type {RepoSource} */ (source), {
+            library: library(), signal: control.signal, ...(maxBytes ? { maxBytes } : {}), ...(timeoutMs ? { timeoutMs } : {}),
+            onProgress: (p) => Object.assign(job, p),
+          });
+        })();
       void fetched
-        .then(open)
+        .then((got) => (typeof got === 'string' ? open(got) : got))
         .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
         .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? (hosted && ['network', 'access'].includes(e.code) ? `community-${e.code}` : e.code) : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());

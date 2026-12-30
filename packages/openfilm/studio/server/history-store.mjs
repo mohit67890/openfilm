@@ -63,7 +63,7 @@ export class HistoryError extends Error {
 /**
  * What an action is doing, for the person to see while it runs: `phase` ('scan': reading the film's files, 'store':
  * keeping media, 'write': putting files in the folder, 'migrate': bringing an older history up to date), and how far.
- * @typedef {(p: { phase: 'scan' | 'store' | 'write' | 'migrate', done: number, total: number }) => void} Progress
+ * @typedef {(p: { phase: 'scan' | 'store' | 'write' | 'migrate' | 'get' | 'send', done: number, total: number }) => void} Progress
  */
 
 /* ── the disk ────────────────────────────────────────────────────────────── */

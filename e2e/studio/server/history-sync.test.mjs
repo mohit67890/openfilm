@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import './own-temp.mjs';
 import { checkoutVersion, log, saveVersion, status } from '../../../packages/openfilm/studio/server/history.mjs';
-import { openShared, placeOf, shareAt, sharingStatus, sync, undoSync } from '../../../packages/openfilm/studio/server/history-sync.mjs';
+import { isShared, openShared, placeOf, shareAt, sharingStatus, sync, undoSync } from '../../../packages/openfilm/studio/server/history-sync.mjs';
 import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
 import { historyHooks } from '../../../packages/openfilm/studio/server/plugin-hooks.mjs';
 import { editProjectFilm, settleProjectFilm } from '../../../plugins/film/server/film.mjs';
@@ -54,7 +54,7 @@ async function pair({ media = 'a shot' } = {}) {
 const sound = (...roots) => { for (const root of roots) git(root, 'fsck', '--no-dangling', '--strict'); };
 
 test('a film shared and opened elsewhere is the same film: every timeline, its media, its name and its markers', async () => {
-  const { ana, bo } = await pair();
+  const { hub, ana, bo } = await pair();
   assert.deepEqual(files(bo), files(ana));
   assert.equal(json(bo, 'timelines/Clip 2/.openfilm/markers.json')[0].name, 'look here');
   assert.equal(read(bo, 'assets/tab.mp4'), 'only the second timeline has this');
@@ -63,6 +63,7 @@ test('a film shared and opened elsewhere is the same film: every timeline, its m
   assert.deepEqual(versions.map((v) => [v.by, v.shared]), [['Ana', true]]);
   assert.deepEqual(await sync(bo), { sent: 0, got: 0, before: null });
   sound(ana, bo);
+  assert.deepEqual([await isShared(hub), await isShared(`${hub}-none`)], [true, false]);
 });
 
 test('two people in two timelines at once: both keep both, whoever syncs first', async () => {
@@ -282,6 +283,10 @@ test('media damaged or missing where it is shared never reaches the film', async
   await assert.rejects(sync(bo), (e) => code('missing-media')(e) && assert.deepEqual(e.extra.files, ['assets/new.mp4']) === undefined);
   assert.deepEqual(files(bo), was);
   assert.equal((await status(bo)).changes, null);
+  /* whoever has it sends it again, with nothing new of their own */
+  await sync(ana);
+  await sync(bo);
+  assert.equal(read(bo, 'assets/new.mp4'), 'Ana brought this');
 });
 
 test('no room on the disk is said before anything comes', async (t) => {
