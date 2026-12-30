@@ -162,6 +162,21 @@ test('a compound clip in a timeline and one in the main timeline, both of the na
   await sync(bo);
   assert.deepEqual(renamed, [{ from: 'compound', to: 'compound-Ana' }]);
   for (const root of [ana, bo]) for (const [folder, id] of [[second, 'tab'], ['', 'hers']]) assert.match(read(root, plays(root, folder, id)), new RegExp(`id="in-${id}"`));
+  /* each makes another timeline the main one, which leaves its compound clip in the folder the old main one is in then */
+  await createTimeline(bo, { name: 'Teaser' });
+  await compound(bo, 'timelines/Teaser', 'teaser');
+  await makeMainTimeline(bo, 'timelines/Teaser');
+  await makeMainTimeline(ana, second);
+  /* and hers has a new one of that name but for a capital, so that his folder gets another */
+  await createTimeline(ana, { name: 'teaser' });
+  await sync(ana);
+  const asked = await sync(bo);
+  if (asked.conflicts) await sync(bo, answer(asked, 'theirs'));
+  await sync(ana);
+  for (const root of [ana, bo]) {
+    const where = Object.fromEntries((await listTimelines(root)).map((t) => [t.name, t.folder]));
+    for (const [name, id] of [['Second', 'tab'], ['Whole', 'hers'], ['Teaser', 'teaser']]) assert.match(read(root, plays(root, where[name] ?? where[`${name} (Bo)`], id)), new RegExp(`id="in-${id}"`), name);
+  }
 });
 
 test('footage one replaced under its name, while the other put the old one in a timeline: that plays what it did, beside the new', async () => {
@@ -385,6 +400,31 @@ test('two versions of one cut, made before a timeline said which it is, are not 
   await sync(bo, answer(asked, 'mine'));
   await sync(ana);
   for (const root of [ana, bo]) assert.deepEqual(await told(root), { Whole: NaN, Second: NaN, v7: 77, v8: 80, v9: 90 });
+  /* a short new one with a clip of the main one, which was deleted when another was made that: it is new */
+  ({ ana, bo } = await start());
+  await makeMainTimeline(ana, V8);
+  await deleteTimeline(ana, V8);
+  await createTimeline(ana, { name: 'Teaser' });
+  put(ana, 'timelines/Teaser/film.html', film(clip('one', 0, '../../assets/shot.mp4'), clip('take2', 5, '../../assets/shot.mp4')));
+  await sync(ana);
+  swap(bo, 'film.html', 'at="10"', 'at="11"');
+  const main = await sync(bo);
+  assert.deepEqual(main.conflicts.map((c) => [c.name, c.gone]), [['Whole', 'theirs']]);
+  await sync(bo, answer(main, 'mine'));
+  await sync(ana);
+  for (const root of [ana, bo]) assert.deepEqual(await told(root), { Whole: NaN, Second: NaN, v7: 70, v8: 80, Teaser: 5 });
+  /* one deleted, and a short new one with a clip of it made the main one: it is not what became of that */
+  ({ ana, bo } = await start());
+  await deleteTimeline(ana, V7);
+  put(ana, 'timelines/v9/film.html', film(clip('take1', 0, '../../assets/shot.mp4'), clip('take2', 90, '../../assets/shot.mp4'), clip('n1', 5, '../../assets/shot.mp4'), clip('n2', 6, '../../assets/shot.mp4')));
+  await makeMainTimeline(ana, 'timelines/v9');
+  await sync(ana);
+  swap(bo, `${V7}/film.html`, 'at="70"', 'at="77"');
+  const again = await sync(bo);
+  assert.deepEqual(again.conflicts.map((c) => [c.name, c.gone]), [['v7', 'theirs']]);
+  await sync(bo, answer(again, 'mine'));
+  await sync(ana);
+  for (const root of [ana, bo]) assert.deepEqual(await told(root), { Whole: NaN, Second: NaN, v7: 77, v8: 80, v9: 90 });
 });
 
 const TITLE = 'assets/title/index.html';
@@ -530,7 +570,7 @@ test('markers, names of timelines and what the film is posted with, both changed
   assert.ok(!existsSync(join(bo, M)));
   /* so do those nobody touched, when a compound clip of the deleted one is played in another timeline */
   const reused = await pair({ more: (root) => {
-    put(root, 'timelines/Clip 2/parts/compound/film.html', film(clip('in', 0, '../../../../assets/shot.mp4')));
+    for (const name of ['compound', 'unused']) put(root, `timelines/Clip 2/parts/${name}/film.html`, film(clip('in', 0, '../../../../assets/shot.mp4')));
     put(root, 'timelines/Teaser/film.html', film(page('t', 0, '../Clip 2/parts/compound/film.html')));
   } });
   await deleteTimeline(reused.ana, 'timelines/Clip 2');

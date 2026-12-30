@@ -93,6 +93,8 @@ function pointed(text, dir, moves, there) {
   const forms = new Map();
   for (const { from, to, folder } of moves) {
     const pairs = dir !== '.' && there.has(`${dir}/${from}`) ? [] : [[from, to]];
+    /* all the way up and down again, as a timeline names a compound clip of another's */
+    if (dir !== '.') { const up = '../'.repeat(dir.split('/').length); pairs.push([up + from, up + to]); }
     /* within what moved, its files are where they were from one another */
     if (dir !== from && !dir.startsWith(`${from}/`)) pairs.push([posix.relative(dir, from), posix.relative(dir, to)]);
     for (const [was, now] of pairs) {

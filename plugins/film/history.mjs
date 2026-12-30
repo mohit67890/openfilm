@@ -187,7 +187,11 @@ export const history = {
       const tab = TAB.exec(film)?.[0] ?? '', by = seen.has(film) || !tab || film === `${tab}/${FILM_FILE}` ? [] : [...own.keys()].filter((other) => other !== film && own.get(other)?.has(film));
       return !by.length || by.some((other) => other.startsWith(`${tab}/`)) ? tab : tabOf(by[0], seen.add(film));
     };
-    for (const [film, files] of own) if (files.size) out.set(tabOf(film), new Set([...out.get(tabOf(film)) ?? [], ...files]));
+    for (const [film, files] of own) {
+      const tab = tabOf(film);
+      /* one left in the folder of a timeline that is gone, which nothing plays, is of none */
+      if (files.size && (!tab || own.has(`${tab}/${FILM_FILE}`))) out.set(tab, new Set([...out.get(tab) ?? [], ...files]));
+    }
     return out;
   },
   state: STUDIO_STATE,
