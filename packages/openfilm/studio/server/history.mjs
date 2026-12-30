@@ -40,6 +40,7 @@ import {
   HistoryError, disk, isFull, keepFiles, keptOrTrashed, lookAt, lookBefore, noRoom, openRepo, readVersion, removeFiles, safePath, sameAs, textOf, toWrite, writeFiles,
   writeTree,
 } from './history-store.mjs';
+import { timelinesOf } from './history-join.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 
 export { HistoryError };
@@ -472,10 +473,12 @@ export async function commitFolder(repo, kind, text, { changes, beside = false, 
   const files = new Set([...(await versionFiles(repo.root)).keys(), ...also]);
   /* what is linked from a disk that is not there now stays in the version, as it was */
   for (const path of was?.keys() ?? []) if (!files.has(path) && (await lookAt(repo, path)).away) files.add(path);
-  const tree = await writeTree(repo, await keepFiles(repo, files, was, { progress, unkept }));
+  const version = await keepFiles(repo, files, was, { progress, unkept }), tree = await writeTree(repo, version);
   if (head && tree === (await store.commit(head))?.tree) return null;
-  const { summary } = await summarize(repo, head, null, changes.map((c) => c.path));
-  const commit = await store.writeCommit({ tree, parents: head ? [head] : [], message: messageOf(kind, text, { files: changes.length, ...summary }), by: (await readSharing(repo.gitDir))?.name });
+  const paths = changes.map((c) => c.path), { summary } = await summarize(repo, head, null, paths), sharing = await readSharing(repo.gitDir);
+  /* a shared film's versions are of all its timelines: which of them this one changed */
+  const parts = sharing ? { parts: await timelinesOf(repo, paths, version) } : {};
+  const commit = await store.writeCommit({ tree, parents: head ? [head] : [], message: messageOf(kind, text, { files: changes.length, ...summary, ...parts }), by: sharing?.name });
   const message = `${kind}: ${text || kind}`;
   if (beside) await store.setRef(`refs/openfilm/kept/${commit}`, commit);
   else if (ref || !head) await store.setRef(ref ?? 'refs/heads/main', commit, { was: head, message });

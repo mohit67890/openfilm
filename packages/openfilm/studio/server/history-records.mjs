@@ -9,14 +9,15 @@
  *   lost-versions.json      the versions a branch was at that were not there to be read, and since when (history-open.mjs)
  *   restoring.json          a version being put back in the folder, until it is (history-restore.mjs)
  *   brought-footage.json    the footage going back put in the folder: the only footage going on takes away (history-restore.mjs)
+ *   footage.json            the folder on a shared disk its footage is in, as this computer has it (history-sync.mjs)
  *   upgrade-waits.json      in a history an earlier Studio made that is not here whole: since when it is waited for (history-migrate.mjs)
  *
  * None of them is worth losing the versions for: one that does not read is put aside, the one before it is read
  * instead (each is kept once more as `….last`), and with neither, there is nothing noted.
  */
 import { copyFile, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import { tempPath, whenFree } from './atomic.mjs';
 import { macClones } from './clone.mjs';
 import { settle } from './git-store.mjs';
@@ -69,19 +70,39 @@ const SHARING = 'sharing.json';
  * Where the project is shared, and who the person here is there (history-sync.mjs); null: it is not.
  * `footage`: the folder on a shared disk its media goes through, where this computer has it.
  * `last`: the sync that can be taken back: the version it made (`to`), the film before it (`from`), our newest
- * version then (`ours`: `from`, but when what no version held was kept first), and what was shared then (`base`).
- * @typedef {{ url: string, name: string, footage?: string, last?: { to: string, from: string, ours: string, base: string | null } }} Sharing
+ * version then (`ours`: `from`, but when what no version held was kept first), what both had come from (`base`), and what
+ * it took in (`theirs`); `again`: as below, when it was done over.
+ * `again`: syncs that were sent and then taken back here, the first one first. The shared film has what each made (`to`) of
+ * ours and `theirs`, the first from `base`: the next does them over, so what was chosen can be chosen anew.
+ * @typedef {{ base: string, steps: { theirs: string, to: string }[] }} Again
+ * @typedef {{ url: string, name: string, footage?: string, last?: { to: string, from: string, ours: string, base: string | null, theirs?: string, again?: Again }, again?: Again }} Sharing
  * @param {string} gitDir @returns {Promise<Sharing | null>}
  */
 export const readSharing = (gitDir) => readRecord(gitDir, SHARING, (raw) => {
   if (typeof raw?.url !== 'string' || typeof raw.name !== 'string') throw new Error('sharing');
-  const { last } = raw;
-  return { url: raw.url, name: raw.name, ...(typeof raw.footage === 'string' ? { footage: raw.footage } : {}), ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}) };
+  const { last, again } = raw;
+  return { url: raw.url, name: raw.name, ...(typeof raw.footage === 'string' ? { footage: raw.footage } : {}), ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}),
+    ...(isAgain(again) ? { again } : {}) };
 });
+const isAgain = (/** @type {any} */ a) => fullId(a?.base) && Array.isArray(a.steps) && a.steps.every((/** @type {any} */ s) => fullId(s?.theirs) && fullId(s?.to));
 /** Whether it is shared, told at once. @param {string} gitDir */
 export const isSharing = (gitDir) => existsSync(join(gitDir, SHARING));
 /** @param {string} gitDir @param {Sharing | null} sharing */
 export const writeSharing = (gitDir, sharing) => (sharing ? writeRecord(gitDir, SHARING, sharing) : dropRecord(gitDir, SHARING));
+
+const FOOTAGE = 'footage.json';
+/**
+ * The folder on a shared disk a film's footage is in, as this computer has it; '': none was chosen. Kept when the film is
+ * shared no more: its versions say where linked footage is from there (history-store.mjs). @param {string} gitDir
+ */
+export function footageNoted(gitDir) {
+  try {
+    const { folder } = JSON.parse(readFileSync(join(gitDir, FOOTAGE), 'utf8'));
+    return typeof folder === 'string' && isAbsolute(folder) ? folder : '';
+  } catch { return ''; }
+}
+/** @param {string} gitDir @param {string} folder */
+export const noteFootage = (gitDir, folder) => writeRecord(gitDir, FOOTAGE, { folder });
 
 /** @typedef {{ at: number, parents: string[], purged?: number }} DeletedVersion   `purged`: since when it cannot be recovered */
 const DELETED = 'deleted-versions.json';

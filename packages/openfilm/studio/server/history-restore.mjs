@@ -115,7 +115,8 @@ function clashing(target) {
   return (path) => { const name = plain(path); return files.has(name) || folders.has(name) || above(name).some((dir) => files.has(dir)); };
 }
 
-const lowered = (/** @type {string} */ path) => path.normalize('NFC').toLowerCase();
+/** A name as a disk that takes capitals and small letters for one, and accents however they are written, tells it apart. */
+export const lowered = (/** @type {string} */ path) => path.normalize('NFC').toLowerCase();
 
 /**
  * `todo` with the files of `target` that are in the folder only as one that goes, its name another by the case of its

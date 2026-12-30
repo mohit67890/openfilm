@@ -9,8 +9,8 @@
  *   kept(root)            → Map<path, size>   what a version of the folder keeps for it beyond the kernel's own (the
  *                                            folder's files but media, and the plugins' state): the film library's,
  *                                            film.html and every file it uses, media too
- *   keptIn(view)          → Map<path, size>   the same, read from a view of a version's files (history-view.mjs: an
- *                                            earlier Studio's history brought up to date, history-migrate.mjs)
+ *   keptIn(view, paths)   → Map<path, size>   the same, read from a view of a version's files (history-view.mjs), of which
+ *                                            `paths` are all; without them, as an earlier Studio kept it (history-migrate.mjs)
  *   state                 string[]           files of its own state, in Studio's folder: put back with a version, and
  *                                            to the trash when the version had none
  *   summary({ before, after, paths })  → object | null   what changed between two states of the folder, in its terms
@@ -30,9 +30,21 @@
  *                                            own is called ('': no name), how many it has
  *   unsaid(path)          → boolean          a file kept with versions only since some edition: going back to one from
  *                                            before leaves it as it is
- *   join(path, base, ours, theirs) → string | null   its own state, changed by two people at once: both (history-sync.mjs)
+ *   join(path, base, ours, theirs) → string | null   its own state, changed by two people at once: both (history-join.mjs)
  *   part(path, read)      → { key, name } | null   the part of the project a file is of, as a person knows it (the
- *                                            film's: a timeline); `read` gives a file of the project's text
+ *                                            film's: a timeline), by its folder (`key`; '' the project's own, which '' names
+ *                                            too); `read` gives a file of the project's text
+ *   uses(view, paths)     → Map<folder, Set<path>>   what each of those parts is made of itself, in a version that has `paths`
+ *   folders(path)         → string[]         the folders on the way to a file that are one thing with a name of its own (the
+ *                                            film's: a timeline's, not `timelines`): two of one name are two things
+ *   renamed(path, text, to, by) → string | null   its own state, once a part is in the folder `to` beside another's of the
+ *                                            same name: the part called so that it is told apart (`by`: whose it is)
+ *   aligned({ base, ours, theirs }) → object | null   two people's versions and the one both began with, when one of them
+ *                                            moved its parts between folders: the texts to read in place of theirs, so that
+ *                                            each part is in the same folder in all three (null: none moved)
+ *   mended(side, base)    → Map<path, string | null> | null   the version made of two people's, and the one both began with
+ *                                            (each { paths, read }): the texts to put in it (null: none there) for it to
+ *                                            be whole, when one of them deleted what the other's work is kept of
  *   settle(root)          before a version is saved, and before files are put back as one had them: what it has of the
  *                                            folder not settled yet settled (the film library's: an agent's write merged
  *                                            with the person's edits), so what is kept of the folder has them
@@ -122,7 +134,8 @@ import { madeByPrograms, noteFromPrograms, noteSaidByPrograms, programHistoryHoo
  *   `path`: the file's, in the project (a hosted plugin's driver sends it on, program-hooks.mjs)
  * @typedef {{
  *   kept?: (root: string) => Promise<Map<string, number>>,
- *   keptIn?: (view: import('./history-view.mjs').FolderView) => Promise<Map<string, number>>,
+ *   keptIn?: (view: import('./history-view.mjs').FolderView, paths?: Iterable<string>) => Promise<Map<string, number>>,
+ *   uses?: (view: import('./history-view.mjs').FolderView, paths: Iterable<string>) => Promise<Map<string, Set<string>>>,
  *   state?: readonly string[],
  *   summary?: (o: { before: (path: string) => Promise<string | null>, after: (path: string) => Promise<string | null>, paths: string[] }) => Promise<Record<string, unknown> | null>,
  *   lost?: (root: string, o: { held: (path: string) => Promise<boolean> }) => Promise<boolean>,
@@ -135,6 +148,10 @@ import { madeByPrograms, noteFromPrograms, noteSaidByPrograms, programHistoryHoo
  *   scope?: (root: string) => { part: string | null, main: string, parts: number } | null,
  *   unsaid?: (path: string) => boolean,
  *   join?: (path: string, base: string | null, ours: string, theirs: string) => string | null,
+ *   aligned?: (sides: Record<'base' | 'ours' | 'theirs', { paths: string[], read: (path: string) => Promise<string | null> }>) => Promise<{ base: Map<string, string | null>, ours: Map<string, string | null>, theirs: Map<string, string | null>, at: (side: 'ours' | 'theirs', folder: string) => string } | null>,
+ *   mended?: (side: { paths: string[], read: (path: string) => Promise<string | null> }, base: { paths: string[], read: (path: string) => Promise<string | null> }) => Promise<Map<string, string | null> | null>,
+ *   folders?: (path: string) => string[],
+ *   renamed?: (path: string, text: string, to: string, by: string) => string | null,
  *   part?: (path: string, read: (path: string) => string | null) => { key: string, name: string } | null,
  * }} HistoryHooks
  */

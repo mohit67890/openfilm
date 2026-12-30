@@ -44,7 +44,7 @@ const OWN_SETTINGS = new Set(['core.repositoryformatversion', 'core.filemode', '
 const configOf = (/** @type {string} */ gitDir) => { try { return readFileSync(join(gitDir, 'config'), 'utf8'); } catch { return null; } };
 
 /** Whether the history in `gitDir` has Studio's settings only (and takes none from elsewhere). None yet counts. */
-function ownHistory(/** @type {string} */ gitDir) {
+export function ownHistory(/** @type {string} */ gitDir) {
   if (existsSync(join(gitDir, 'commondir'))) return false;
   const text = configOf(gitDir);
   if (text == null) return true;

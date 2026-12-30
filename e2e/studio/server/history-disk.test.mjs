@@ -229,8 +229,8 @@ test('a version is only put where it may be: a link back to a place nobody linke
     assert.deepEqual(done.missing, ['assets/x.mp4']);
     assert.throws(() => lstatSync(join(root, 'assets', 'x.mp4')));
   } finally { process.env.OPENFILM_HOME = home; }
-  for (const bad of ['../x', '/x', 'a/../../x', '.git/config', 'a/.GIT/x', '.openfilm/history/HEAD', '.openfilm/history-next/x', '.openfilm/cache/x', '.openfilm/id', '.openfilm/media-links.json', 'a//b', 'a/./b', '.g\u200cit/config', '']) assert.equal(safePath(bad), false, bad);
-  for (const ok of ['film.html', 'assets/a b.mp4', '.openfilm/settings.json', '.openfilm/canvases/a.json', '.gitignore', 'timelines/短片/film.html']) assert.equal(safePath(ok), true, ok);
+  for (const bad of ['../x', '/x', 'a/../../x', '.git/config', 'a/.GIT/x', '.openfilm/history/HEAD', '.openfilm/history-next/x', '.openfilm/cache/x', '.openfilm/id', '.openfilm/media-links.json', 'a//b', 'a/./b', '.g\u200cit/config', 'timelines/A/.openfilm/history/config', '.claude/settings.json', 'a/.vscode/tasks.json', '.envrc', '']) assert.equal(safePath(bad), false, bad);
+  for (const ok of ['film.html', 'assets/a b.mp4', '.openfilm/settings.json', '.openfilm/canvases/a.json', '.gitignore', 'timelines/短片/film.html', 'timelines/A/.openfilm/markers.json', '.frames/a.png']) assert.equal(safePath(ok), true, ok);
 });
 
 test('looking at a version writes none of its footage again, and leaves the project as it is', async () => {

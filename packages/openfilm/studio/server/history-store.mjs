@@ -31,7 +31,7 @@ import { folderIn, removeFile, replaceFile, tellGone, tempPath, whenFree, writeA
 import { CLONE_MIN_BYTES, LEAVE_IN_PLACE, cloneOnly, eachLimited, macClones } from './clone.mjs';
 import { isMediaFile } from './folder-files.mjs';
 import { GitStore, settle } from './git-store.mjs';
-import { readRecord, writeRecord } from './history-records.mjs';
+import { footageNoted, readRecord, writeRecord } from './history-records.mjs';
 import { TOOL_DIR } from './projects.mjs';
 import { changeMediaReferences, linkAllowed, mediaReference, referenceSource } from '../../src/media-links.mjs';
 
@@ -148,8 +148,9 @@ async function settleFile(/** @type {string} */ path) {
 /* ── a project's history, open ───────────────────────────────────────────── */
 
 /**
- * @typedef {{ root: string, real: string, dev: bigint, gitDir: string, algo: 'sha1' | 'sha256', store: GitStore, media: MediaStore, hashes: Hashes, ways: Map<string, Link | null> }} Repo
- *   `real`, `dev`: the folder as the disk names it, and that disk; `ways`: the folders of it that are links, as looked up
+ * @typedef {{ root: string, real: string, dev: bigint, gitDir: string, algo: 'sha1' | 'sha256', store: GitStore, media: MediaStore, hashes: Hashes, ways: Map<string, Link | null>, footage: string }} Repo
+ *   `real`, `dev`: the folder as the disk names it, and that disk; `ways`: the folders of it that are links, as looked up;
+ *   `footage`: the folder on a shared disk its footage is in, as this computer has it ('': none was chosen)
  */
 
 /** @type {Map<string, GitStore>} the repositories open, by where they are and which folder that is now */
@@ -169,7 +170,7 @@ export function openRepo(/** @type {string} */ root, /** @type {string} */ gitDi
   stores.set(key, store);
   let real = root, dev = 0n;
   try { real = realpathSync.native(root); dev = statSync(real, { bigint: true }).dev; } catch { /* not there: nothing of it is read */ }
-  return { root, real, dev, gitDir, algo, store, media: new MediaStore(gitDir), hashes: hashesOf(root, algo), ways: new Map() };
+  return { root, real, dev, gitDir, algo, store, media: new MediaStore(gitDir), hashes: hashesOf(root, algo), ways: new Map(), footage: footageNoted(gitDir) };
 }
 
 /** What an action learnt of the files, written down for the next. @param {Repo} repo */
@@ -521,10 +522,14 @@ export async function lookAt(repo, rel) {
   const link = await linkOn(repo, rel);
   const st = await repo.hashes.stat(rel);
   const out = Boolean(link && !link.inside);
-  if (!st || !link || !out || Number(st.size) < disk.big || !disk.apart(st, repo.dev)) return { st, link, place: null, away: out && !st };
-  const to = await leadsTo(sourcePath(repo.root, rel));
+  const to = st && out && Number(st.size) >= disk.big ? await leadsTo(sourcePath(repo.root, rel)) : null;
+  /* the shared footage folder is everyone's, also where a cloud keeps it on the project's own disk */
+  if (!st || !link || !to || !(disk.apart(st, repo.dev) || (repo.footage && within(repo.footage, to)))) return { st, link, place: null, away: out && !st };
   return { st, link, away: false, place: { to, size: Number(st.size), mtime: Number(st.mtimeMs), link: { name: link.name, to: link.to, directory: link.directory } } };
 }
+
+/** How far apart two computers may say the time of one file on a shared disk is: some disks keep it to two seconds. */
+const CLOCKS_MS = 2000;
 
 /** Whether the folder's file at `rel`, as it was found (`look`), is what `entry` holds. @param {Repo} repo @param {string} rel @param {Look} look @param {Entry | undefined} entry */
 async function holds(repo, rel, look, entry) {
@@ -532,7 +537,8 @@ async function holds(repo, rel, look, entry) {
   if (!entry || !st) return false;
   const size = Number(st.size);
   if (entry.place) {
-    return Boolean(place) && place?.to === entry.place.to && size === entry.place.size && place.mtime === entry.place.mtime && place.link.name === entry.place.link.name;
+    return Boolean(place) && place?.to.normalize('NFC') === entry.place.to.normalize('NFC') && size === entry.place.size
+      && Math.abs(place.mtime - entry.place.mtime) <= CLOCKS_MS && place.link.name === entry.place.link.name;
   }
   const had = entry.media?.size ?? entry.size;
   if (had != null && had !== size) return false;
@@ -579,6 +585,27 @@ export const isMedia = (/** @type {string} */ rel, /** @type {number} */ size) =
 const PLACES = `${TOOL_DIR}/version-links.json`;
 const placeId = (/** @type {Place} */ p) => createHash('sha256').update(`openfilm-place 1\nto ${p.to}\nsize ${p.size}\nmtime ${p.mtime}\n`).digest('hex');
 
+/**
+ * What is in the shared footage folder is said from there (`@shared/day 1/a.mov`), as each computer has that folder
+ * under a path of its own; anything else as this computer names it.
+ */
+const FROM_SHARED = '@shared';
+/** @param {Repo} repo @param {string} to */
+function saidFrom({ footage }, to) {
+  if (!footage || !isAbsolute(to) || !within(footage, to)) return to;
+  return [FROM_SHARED, ...relative(footage, to).split(sep).filter((part) => part)].join('/');
+}
+/** Where that is on this computer; as it was said, which leads nowhere, with no folder chosen or a path out of it. @param {Repo} repo @param {string} said */
+function foundFrom({ footage }, said) {
+  const [first, ...parts] = said.split('/');
+  if (first !== FROM_SHARED || !footage || parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0') || (sep === '\\' && /[\\:]/.test(part)))) return said;
+  return join(footage, ...parts);
+}
+const saidPlace = (/** @type {Repo} */ repo, /** @type {Place} */ p) => ({ ...p, to: saidFrom(repo, p.to), link: { ...p.link, to: saidFrom(repo, p.link.to) } });
+const placeBlob = (/** @type {Place} */ said) => Buffer.from(pointerText(placeId(said), said.size));
+/** Whether `entry` says where its footage is as it is said now: one from before the film was shared, or its folder chosen, does not. @param {Repo} repo @param {Entry} entry */
+export const saidNow = (repo, entry) => !entry.place || repo.store.id('blob', placeBlob(saidPlace(repo, entry.place))) === entry.oid;
+
 const UNSEEN = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
 /**
  * Whether a version may put a file at this path: in the folder, and not where a program would run it, or where Studio
@@ -590,7 +617,10 @@ export function safePath(/** @type {string} */ path) {
   const plain = parts.map((part) => part.replace(UNSEEN, '').toLowerCase().replace(/[. ]+$/, ''));
   if (parts.some((part) => !part || part === '.' || part === '..') || plain.includes('.git') || plain.includes('git~1')) return false;
   if (process.platform === 'win32' && parts.some((part) => /[\\:]/.test(part))) return false;
-  return plain[0] !== TOOL_DIR || (plain.length > 1 && !/^(history.*|cache|id|media-links\.json|version-links\.json)$/.test(plain[1]));
+  const tools = plain.indexOf(TOOL_DIR);
+  if (tools >= 0) return tools + 1 < plain.length && !/^(history.*|cache|id|media-links\.json|version-links\.json)$/.test(plain[tools + 1]);
+  /* what a tool keeps under a dot (an editor's settings, an agent's) can have it run commands: only what a film shows is kept from there, and git's lists */
+  return !plain.some((part) => part.startsWith('.') && !/^\.git[a-z]+$/.test(part)) || isMediaFile(path) || /\.(html?|css|svg|woff2?|[ot]tf)$/i.test(path);
 }
 
 /** @type {Map<string, Version>} versions by tree (a tree never changes) */
@@ -616,7 +646,7 @@ export async function readVersion(repo, commit) {
 
 /** @param {Repo} repo @param {string} tree @returns {Promise<Version>} */
 export async function readTree(repo, tree) {
-  const key = `${repo.gitDir}\0${tree}`;
+  const key = `${repo.gitDir}\0${repo.footage}\0${tree}`;
   const known = versions.get(key);
   if (known) { versions.delete(key); versions.set(key, known); return known; }
   const files = await repo.store.files(tree);
@@ -662,7 +692,7 @@ export async function readTree(repo, tree) {
       if (placeId(place) !== entry.media.sha256) continue;
       delete entry.media;
       entry.size = place.size;
-      entry.place = place;
+      entry.place = { ...place, to: foundFrom(repo, place.to), link: { ...place.link, to: foundFrom(repo, place.link.to) } };
     }
   }
   /* one with a damaged file is read again the next time: it may have been put right (history-tidy.mjs) */
@@ -675,7 +705,7 @@ export async function readTree(repo, tree) {
 export async function writeTree(repo, version) {
   /** @type {Map<string, { mode: string, oid: string }>} */
   const files = new Map([...version].map(([path, e]) => [path, { mode: e.mode, oid: e.oid }]));
-  const placed = [...version].flatMap(([path, e]) => (e.place ? [{ path, place: e.place }] : [])).sort((a, b) => (a.path < b.path ? -1 : 1));
+  const placed = [...version].flatMap(([path, e]) => (e.place ? [{ path, place: saidNow(repo, e) ? saidPlace(repo, e.place) : e.place }] : [])).sort((a, b) => (a.path < b.path ? -1 : 1));
   if (placed.length) {
     const links = Object.fromEntries(placed.map(({ place: { link } }) => [link.name, { to: link.to, directory: link.directory }]));
     const said = Object.fromEntries(placed.map(({ path, place }) => [path, { link: place.link.name, to: place.to, size: place.size, mtime: place.mtime }]));
@@ -717,17 +747,20 @@ export async function keepFiles(repo, files, head, { progress, unkept } = {}) {
     const look = await lookAt(repo, rel);
     const { st, place } = look;
     if (!st) return look.away ? was ?? null : null;
-    if (was && await holds(repo, rel, look, was)) return was;
+    if (was && saidNow(repo, was) && await holds(repo, rel, look, was)) return was;
     const mode = Number(st.mode) & 0o111 ? '100755' : '100644';
     const size = Number(st.size);
-    if (place) return { oid: await blob(Buffer.from(pointerText(placeId(place), size))), mode: '100644', size, place };
-    if (isMedia(rel, size)) {
+    if (place) return { oid: await blob(placeBlob(saidPlace(repo, place))), mode: '100644', size, place };
+    const byContent = async () => {
       const sha256 = await repo.hashes.sha256(rel, st);
       return { oid: await blob(Buffer.from(pointerText(sha256, size))), mode, media: { sha256, size } };
-    }
+    };
+    if (isMedia(rel, size)) return byContent();
     /* what is kept is what was read, whatever is written to the file meanwhile */
     const data = await readFile(sourcePath(repo.root, rel)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
     if (!data) return null;
+    /* not text, whatever its name (a short clip of a kind not known here): kept as media is, so it never goes to a repository with the edits */
+    if (data.subarray(0, 8000).includes(0)) return byContent();
     const oid = await blob(data);
     const after = await repo.hashes.stat(rel);
     if (after && after.mtimeNs === st.mtimeNs && after.size === st.size && after.ino === st.ino && data.length === size) repo.hashes.know(rel, st, { blob: oid });
@@ -809,7 +842,7 @@ const STOPS = new Set(['ENOSPC', 'EDQUOT', 'EROFS', 'EIO']);
  * of the person's under its name is asked for first (`over`), as any file written over is.
  * @param {Repo} repo @param {Place['link']} link @param {((rel: string) => Promise<boolean>)} [over]
  */
-async function putLink(repo, link, over) {
+export async function putLink(repo, link, over) {
   const now = await linkOn(repo, link.name);
   if (now && now.name === link.name && sameName(now.to, link.to)) return true;
   if (now && now.name !== link.name && !now.inside) return false;

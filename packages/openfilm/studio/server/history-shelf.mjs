@@ -24,7 +24,9 @@ import { HistoryError, isFull } from './history-store.mjs';
  *   list: () => Promise<Map<string, number>>,
  *   send: (media: Media, from: string, onBytes: (n: number) => void) => Promise<void>,
  *   get: (media: Media, to: string, onBytes: (n: number) => void) => Promise<void>,
- * }} Shelf   `list`: the files that are there whole, by sha256: their sizes
+ *   aside: (media: Media) => Promise<void>,
+ * }} Shelf   `list`: the files that are there, by sha256: their sizes (another than the file's own: it is still on its way);
+ *   `aside`: one that is damaged goes under another name, so whoever has it whole sends it again
  */
 
 export const offline = () => new HistoryError('GitHub cannot be reached', 503, 'offline');
@@ -96,7 +98,7 @@ export function folderShelf(footage = '', film) {
       const tmp = join(dir, `sending-${randomBytes(6).toString('hex')}`);
       try {
         for (const at of dirs) await mkdir(at).catch((e) => { if (e.code !== 'EEXIST') throw e; });
-        await pipeline(createReadStream(from), checked(media, onBytes), createWriteStream(tmp));
+        await pipeline(createReadStream(from), checked(media, onBytes), createWriteStream(tmp, { flush: true }));
         await rename(tmp, join(dir, media.sha256));
       } catch (e) { throw told(e, footage); }
       finally { await rm(tmp, { force: true }).catch(() => {}); }
@@ -104,6 +106,9 @@ export function folderShelf(footage = '', film) {
     async get(media, to, onBytes) {
       try { await pipeline(createReadStream(join(dir, media.sha256)), checked(media, onBytes), createWriteStream(to)); }
       catch (e) { throw isFull(e) ? e : told(e, footage); }
+    },
+    async aside(media) {
+      await rename(join(dir, media.sha256), join(dir, `damaged-${media.sha256.slice(0, 12)}-${randomBytes(3).toString('hex')}`)).catch(() => {});
     },
   };
 }

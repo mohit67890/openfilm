@@ -236,10 +236,11 @@ function htmlRefs(/** @type {string} */ text, resourcesOnly = false) {
  * The files of the film `view` holds: path → size. A project backup also follows the other timelines it includes,
  * resolved from the same project root even if the first timeline never plays them as clips.
  * @param {View} view @param {string | Iterable<string>} [timelines]
- * @param {{ includeSiblings?: boolean }} [options] Backups keep nearby code too. Community edits use actual page loads.
+ * @param {{ includeSiblings?: boolean, own?: string }} [options] Backups keep nearby code too. Community edits use actual page loads.
+ *   `own`: one film's own files alone: of a film it plays its film.html, not what that one uses in turn.
  * @returns {Promise<Map<string, number>>}
  */
-export async function filmClosure(view, timelines = [], { includeSiblings = true } = {}) {
+export async function filmClosure(view, timelines = [], { includeSiblings = true, own = '' } = {}) {
   /** @type {Map<string, number>} */
   const held = new Map();
   /** @type {Map<string, Promise<number | null>>} */
@@ -271,6 +272,7 @@ export async function filmClosure(view, timelines = [], { includeSiblings = true
     const size = await sizeOf(path);
     if (size == null) return false;
     held.set(path, size);
+    if (own && path !== own && posix.basename(path) === FILM_FILE) return true;
     const ext = extOf(path);
     if (READ.has(ext) && size <= READ_MAX) {
       const key = `${path}\n${page}`;
@@ -373,10 +375,10 @@ export async function filmClosure(view, timelines = [], { includeSiblings = true
   for (const film of typeof timelines === 'string' ? [timelines] : timelines) {
     if (film !== FILM_FILE && clipFile(film) === film && !film.includes('\\')) await take(film, film);
   }
-  const filmText = await view.text(FILM_FILE);
+  const filmText = !own || own === FILM_FILE ? await view.text(FILM_FILE) : null;
   if (filmText == null && !queue.length) return held;
   if (filmText != null) held.set(FILM_FILE, (await sizeOf(FILM_FILE)) ?? Buffer.byteLength(filmText));
-  for (const path of STUDIO_STATE) {
+  for (const path of own ? [] : STUDIO_STATE) {
     const size = await view.size(path).catch(() => null);
     if (size != null) held.set(path, size);
   }

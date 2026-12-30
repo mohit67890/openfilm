@@ -16,7 +16,7 @@ import { TOOL_DIR } from 'openfilm/plugin-server';
 import { mergeMarkers, parseMarkers } from './markers.mjs';
 import { COVERS, PARTS, TIMELINES } from './server/compound.mjs';
 import { compoundOuter } from './server/parts.mjs';
-import { timelineName } from './server/timelines.mjs';
+import { alignedTimelines, timelineName, mendedTimelines } from './server/timelines.mjs';
 
 /* what a page may draw with */
 const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
@@ -65,10 +65,13 @@ export function mergeFilm(base, ours, theirs) {
 
 /** What the timelines are called and their order (server/timelines.mjs), and Studio's own state of one of them. */
 const INDEX = `${TOOL_DIR}/timelines.json`;
-const TAB = /^timelines\/[^/]+/;
+const TAB = /^(?:timelines|covers|parts)\/[^/]+/;
 /** The folder of a film inside the film, at any depth: another timeline, a cover, a compound clip. Each is edited, and remembered, as a film of its own. */
 const INNER = /^(?:(?:timelines|covers|parts)\/[^/]+\/)+/;
 const isInnerState = (/** @type {string} */ path) => INNER.test(path) && STUDIO_STATE.includes(path.replace(INNER, ''));
+
+/** The films inside the project's own among `paths`. @param {Iterable<string>} paths */
+const innerFilms = (paths) => [...paths].filter((path) => path !== FILM_FILE && path.replace(INNER, '') === FILM_FILE);
 
 /** The films inside the one at `root`, by their folders. @param {string} root @param {string} [under] @returns {string[]} */
 function filmsIn(root, under = '') {
@@ -150,7 +153,18 @@ export const history = {
   },
   kept: keptOf,
   /* the same, read from a version's files (an earlier Studio's history brought up to date, history-migrate.mjs) */
-  keptIn: (view) => filmClosure(view),
+  keptIn: (view, paths = []) => filmClosure(view, innerFilms(paths)),
+  /* each timeline, cover and compound clip, by its folder, and what it is made of itself */
+  async uses(view, paths) {
+    /** @type {Map<string, Set<string>>} */
+    const out = new Map();
+    for (const film of [FILM_FILE, ...innerFilms(paths)]) {
+      const tab = TAB.exec(film)?.[0] ?? '';
+      const files = await filmClosure(view, film === FILM_FILE ? [] : [film], { own: film, includeSiblings: false });
+      if (files.size) out.set(tab, new Set([...out.get(tab) ?? [], ...files.keys()]));
+    }
+    return out;
+  },
   state: STUDIO_STATE,
   /* before a version is saved: a write of an agent's not merged yet is merged first, so the version has the person's
      edits (person-edits.mjs) */
@@ -197,9 +211,25 @@ export const history = {
   /* kept with versions only since films are shared: a version from before says nothing of them */
   unsaid: (path) => path === INDEX || isInnerState(path),
   join: joinState,
-  /* a file as a person knows it: the timeline it is of */
+  aligned: alignedTimelines,
+  mended: mendedTimelines,
+  /* the timeline that is in `to` now was called as one of the other person's is */
+  renamed(path, text, to, by) {
+    if (path !== INDEX || !TAB.test(to)) return null;
+    try {
+      const index = record(JSON.parse(text)), name = record(index.names)[to];
+      if (typeof name !== 'string') return null;
+      return `${JSON.stringify({ ...index, names: { ...index.names, [to]: timelineName(`${name.slice(0, 39 - by.length)} ${by}`) } }, null, 2)}\n`;
+    } catch { return null; }
+  },
+  /* the folders on the way to a file that are a film's: `timelines/A`, `timelines/A/parts/B` */
+  folders(path) {
+    const parts = (INNER.exec(path)?.[0] ?? '').split('/');
+    return parts.flatMap((_, i) => (i % 2 ? [parts.slice(0, i + 1).join('/')] : []));
+  },
+  /* a file, or a folder of a film's, as a person knows it: the timeline it is of */
   part(path, read) {
-    const tab = path === FILM_FILE || STUDIO_STATE.includes(path) ? '' : TAB.exec(path)?.[0];
+    const tab = !path || path === FILM_FILE || STUDIO_STATE.includes(path) ? '' : TAB.exec(path)?.[0];
     if (tab === undefined) return null;
     return { key: tab, name: calledIn(read(INDEX), tab) };
   },
