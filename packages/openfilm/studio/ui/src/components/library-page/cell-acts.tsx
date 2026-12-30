@@ -1,11 +1,14 @@
 /**
- * What can be done to a picture with the pointer on it: to keep it, and to see it large. Beside a film the second is to
+ * What can be done to a picture with the pointer on it: to keep it, and to see it large; a motion graphic kept as a
+ * template is changed from here too. Beside a film the second is to
  * put it in at once (two presses of the thing itself show it large there), and each stands in a corner of its own: what
  * lies under the middle of so small a picture is always the thing.
  */
 import { Check, Heart, Maximize2, Plus } from 'lucide-react';
 import { PlusMark } from './PlusAct';
 import { useT } from '@/i18n';
+import { sayError } from '@/lib/library-undo';
+import { useEditTemplate } from '../library/edit-template';
 import { useDesk } from './desk';
 import { isKeptLook } from './kept-look';
 import type { Thing } from './things';
@@ -26,12 +29,16 @@ export function CellActs({ thing, starred, css, large = true, keeps = true }: {
   const star = t(file ? (starred ? 'assetDrawer.unstar' : 'assetDrawer.star') : starred ? 'homeTools.unkeepIt' : 'homeTools.keepIt');
   const plus = beside?.plus(thing) ?? null;
   const enlarge = t('libraryPage.enlarge');
+  const [edit] = useEditTemplate((error) => sayError(error instanceof Error ? error.message : String(error)))(thing.kind === 'file' ? [thing.file] : []);
   return (
     <span className={css.acts}>
       {isKeptLook(thing) || !keeps || (plus && !file) ? null : <button type="button" className={css.act} data-act="star" data-starred={(file && starred) || undefined} data-had={(!file && starred) || undefined} aria-label={star} title={star} tabIndex={-1}>
         {file ? <Heart size={14} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.8} /> : starred ? <Check size={14} strokeWidth={2.2} /> : <Plus size={15} strokeWidth={1.9} />}</button>}
       {plus ? <button type="button" className={css.act} data-act="put" aria-label={plus.words} title={plus.words} tabIndex={-1}><PlusMark says={plus.says} /></button>
-        : large ? <button type="button" className={css.act} data-act="enlarge" aria-label={enlarge} title={enlarge} tabIndex={-1}><Maximize2 size={13} strokeWidth={1.9} /></button> : null}
+        : <>
+          {edit ? <button type="button" className={css.act} data-act={edit.id} aria-label={edit.label} title={edit.label} tabIndex={-1} onClick={(event) => { event.stopPropagation(); edit.onSelect(); }}>{edit.icon}</button> : null}
+          {large ? <button type="button" className={css.act} data-act="enlarge" aria-label={enlarge} title={enlarge} tabIndex={-1}><Maximize2 size={13} strokeWidth={1.9} /></button> : null}
+        </>}
     </span>
   );
 }

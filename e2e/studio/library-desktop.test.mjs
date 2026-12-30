@@ -2770,6 +2770,14 @@ test('beside a material stand one\'s own, the parts it is looked for by with how
     await things.first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Edit template' }).waitFor();
     await page.keyboard.press('Escape');
+    /* and from the picture itself, with the pointer on it; a shot has no such mark */
+    await things.first().hover();
+    await things.first().getByRole('button', { name: 'Edit template' }).click();
+    await page.waitForFunction(() => window.opened.length === 2);
+    assert.deepEqual((await page.evaluate(() => window.opened))[1], [id]);
+    await place(page, 'mine').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 2);
+    assert.equal(await things.getByRole('button', { name: 'Edit template' }).count(), 1);
   });
 });
 
