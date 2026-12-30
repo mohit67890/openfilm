@@ -63,6 +63,22 @@ export async function dropRecord(gitDir, name) {
   for (const at of [join(gitDir, name), join(gitDir, `${name}.last`)]) await rm(at, { force: true });
 }
 
+const SHARING = 'sharing.json';
+/**
+ * Where the project is shared, and who the person here is there (history-sync.mjs); null: it is not.
+ * `last`: the sync that can be taken back: the version it made (`to`), the film before it (`from`), our newest
+ * version then (`ours`: `from`, but when what no version held was kept first), and what was shared then (`base`).
+ * @typedef {{ url: string, name: string, last?: { to: string, from: string, ours: string, base: string | null } }} Sharing
+ * @param {string} gitDir @returns {Promise<Sharing | null>}
+ */
+export const readSharing = (gitDir) => readRecord(gitDir, SHARING, (raw) => {
+  if (typeof raw?.url !== 'string' || typeof raw.name !== 'string') throw new Error('sharing');
+  const { last } = raw;
+  return { url: raw.url, name: raw.name, ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}) };
+});
+/** @param {string} gitDir @param {Sharing | null} sharing */
+export const writeSharing = (gitDir, sharing) => (sharing ? writeRecord(gitDir, SHARING, sharing) : dropRecord(gitDir, SHARING));
+
 /** @typedef {{ at: number, parents: string[], purged?: number }} DeletedVersion   `purged`: since when it cannot be recovered */
 const DELETED = 'deleted-versions.json';
 

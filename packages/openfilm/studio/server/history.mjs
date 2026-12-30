@@ -34,7 +34,7 @@ import { join } from 'node:path';
 import { eachLimited } from './clone.mjs';
 import { versionFiles } from './history-files.mjs';
 import { acting, historyDir, reading } from './history-open.mjs';
-import { readDeletedVersions, readNames, writeDeletedVersions, writeNames } from './history-records.mjs';
+import { readDeletedVersions, readNames, readSharing, writeDeletedVersions, writeNames } from './history-records.mjs';
 import { bringBack, broughtHere, heldIn, toTrash } from './history-restore.mjs';
 import {
   HistoryError, disk, isFull, keepFiles, keptOrTrashed, lookAt, lookBefore, noRoom, openRepo, readVersion, removeFiles, safePath, sameAs, textOf, toWrite, writeFiles,
@@ -44,6 +44,9 @@ import { historyHooks } from './plugin-hooks.mjs';
 
 export { HistoryError };
 export { UNUSED_MAX, versionFiles, workbenchState } from './history-files.mjs';
+
+/** The last version of the shared film whose work this folder has taken in, or sent (history-sync.mjs). */
+export const SHARED = 'refs/openfilm/shared';
 
 /** @typedef {import('./history-store.mjs').Repo} Repo @typedef {import('./history-store.mjs').Progress} Progress */
 /** @typedef {import('./history-restore.mjs').Kept} Kept @typedef {import('./history-restore.mjs').Restored} Restored */
@@ -57,7 +60,7 @@ export { UNUSED_MAX, versionFiles, workbenchState } from './history-files.mjs';
 /* ── what is there ───────────────────────────────────────────────────────── */
 
 /** The version checked out (null: none yet), and the branch it is on (null: on its own, as git's detached HEAD). @param {Repo} repo */
-async function headOf(repo) {
+export async function headOf(repo) {
   const { ref, commit } = await repo.store.head();
   return { ref, commit: commit && await repo.store.commit(commit) ? commit : null };
 }
@@ -71,7 +74,7 @@ async function headOf(repo) {
  * the folder has it as the version does.
  * @param {Repo} repo @param {string | null} head @param {Progress} [progress] @returns {Promise<{ holds: Map<string, number>, changes: Change[] }>}
  */
-async function folderNow(repo, head, progress) {
+export async function folderNow(repo, head, progress) {
   const closure = await versionFiles(repo.root);
   const was = head ? await readVersion(repo, head) : new Map();
   const paths = [...new Set([...closure.keys(), ...was.keys()])].filter(safePath).sort();
@@ -178,7 +181,7 @@ export function status(root, o) {
  * the film library's film.html): a version saved now would lose it. A project with no film yet has none to lose.
  * @param {Repo} repo @param {string | null} head @returns {Promise<string[]>}
  */
-async function lostNow(repo, head) {
+export async function lostNow(repo, head) {
   const held = async (/** @type {string} */ path) => Boolean(head && (await readVersion(repo, head)).has(path));
   const out = [];
   for (const hooks of await historyHooks()) {
@@ -194,17 +197,18 @@ async function lostNow(repo, head) {
  * earlier history did not keep, added when it was brought up to date), `parked` (changes an earlier edition left on a
  * branch); `restore` from an edition that saved a version to restore one. A commit with no trailer is the person's, named
  * by its message.
- * @typedef {'named' | 'saved' | 'auto' | 'agent' | 'before-restore' | 'restore' | 'upgrade' | 'parked'} Kind
+ * `sync` (what the folder held when a sync began) and `joined` (that and another person's work, both: history-sync.mjs).
+ * @typedef {'named' | 'saved' | 'auto' | 'agent' | 'before-restore' | 'restore' | 'upgrade' | 'parked' | 'sync' | 'joined'} Kind
  */
-const KINDS = new Set(['named', 'saved', 'auto', 'agent', 'before-restore', 'restore', 'upgrade', 'parked']);
+const KINDS = new Set(['named', 'saved', 'auto', 'agent', 'before-restore', 'restore', 'upgrade', 'parked', 'sync', 'joined']);
 
 /** The subject a version of `kind` gets when the person gave it no message (what plain git shows of it). */
-const SUBJECT = { saved: 'Saved version', auto: 'Auto-saved', agent: 'Before agent\'s turn', 'before-restore': 'Before going back', upgrade: 'Kept all the project\'s files' };
+const SUBJECT = { saved: 'Saved version', auto: 'Auto-saved', agent: 'Before agent\'s turn', 'before-restore': 'Before going back', upgrade: 'Kept all the project\'s files', sync: 'Saved to sync', joined: 'Joined with the shared film' };
 
 /** What a version changed, in short: how many files, and in the plugins' terms. @typedef {{ files: number } & Record<string, unknown>} Told */
 
 /** A version's message: its subject, then the trailers saying its kind and what it changed. */
-const messageOf = (/** @type {Kind} */ kind, /** @type {string} */ text, /** @type {Told} */ told) =>
+export const messageOf = (/** @type {Kind} */ kind, /** @type {string} */ text, /** @type {Told} */ told) =>
   `${text || SUBJECT[/** @type {keyof typeof SUBJECT} */ (kind)] || kind}\n\nOpenfilm-Version: ${kind}\nOpenfilm-Summary: ${JSON.stringify(told)}\n`;
 
 /* a name an earlier edition gave a version: a tag on it, `v-<the name, base64url>[.<the version's first hex>]` */
@@ -307,10 +311,11 @@ const shownBefore = (removed) => (id) => {
 };
 
 /**
- * @typedef {{ commit: string, parents: string[], at: number, kind: Kind, name: string, restored: string | null, told?: Told, deletedAt?: number }} Version
+ * @typedef {{ commit: string, parents: string[], at: number, kind: Kind, name: string, restored: string | null, told?: Told, deletedAt?: number, by?: string, shared?: boolean }} Version
  *   `name`: the person's message, or the name they gave it later ('' when there is none: it is told by its kind);
  *   `restored`: the version a `restore` of an earlier edition brought back; `told`: what it changed, when it says so;
- *   `deletedAt`: when it was deleted (of the deleted ones)
+ *   `deletedAt`: when it was deleted (of the deleted ones); `by`: who saved it, and `shared`: whether the shared film has it
+ *   (only of a project that is shared: history-sync.mjs)
  */
 
 /**
@@ -334,6 +339,7 @@ export function log(root, { limit = 50, deleted = false, includeDeletedCount = f
       list = (await Promise.all(recoverable.map((id) => repo.store.commit(id)))).filter((c) => c != null).sort((a, b) => b.at - a.at);
     } else list = inOrder(await everyVersion(repo)).filter((c) => !removed.has(c.oid));
     const before = shownBefore(removed);
+    const sent = await readSharing(repo.gitDir) ? await repo.store.reach([await repo.store.ref(SHARED)].filter((oid) => oid != null)) : null;
     const versions = list.slice(0, limit).map((c) => {
       const { kind, own } = kindOf(c);
       const told = toldIn(c.body);
@@ -341,6 +347,7 @@ export function log(root, { limit = 50, deleted = false, includeDeletedCount = f
       const version = {
         commit: c.oid, parents: deleted ? c.parents : [...new Set(c.parents.flatMap(before))], at: c.at, kind, name: names.get(c.oid) ?? own,
         restored: /^Openfilm-Restored: ([0-9a-f]+)$/m.exec(c.body)?.[1] ?? null, ...(told ? { told } : {}),
+        ...(c.by ? { by: c.by } : {}), ...(sent ? { shared: sent.has(c.oid) } : {}),
       };
       if (deleted) version.deletedAt = removed.get(c.oid)?.at;
       return version;
@@ -350,7 +357,7 @@ export function log(root, { limit = 50, deleted = false, includeDeletedCount = f
 }
 
 /** What differs between two versions' files. @param {import('./history-store.mjs').Version} was @param {import('./history-store.mjs').Version} now @returns {Change[]} */
-function differences(was, now) {
+export function differences(was, now) {
   /** @type {Change[]} */
   const files = [];
   for (const [path, entry] of now) {
@@ -458,7 +465,7 @@ export function nameVersion(root, commit, name) {
  * @param {Repo} repo @param {Kind} kind @param {string} text
  * @param {{ changes: Change[], beside?: boolean, also?: string[], progress?: Progress, unkept?: (path: string) => void }} o
  */
-async function commitFolder(repo, kind, text, { changes, beside = false, also = [], progress, unkept }) {
+export async function commitFolder(repo, kind, text, { changes, beside = false, also = [], progress, unkept }) {
   const { store } = repo;
   const { ref, commit: head } = await headOf(repo);
   const was = head ? await readVersion(repo, head) : null;
@@ -468,7 +475,7 @@ async function commitFolder(repo, kind, text, { changes, beside = false, also = 
   const tree = await writeTree(repo, await keepFiles(repo, files, was, { progress, unkept }));
   if (head && tree === (await store.commit(head))?.tree) return null;
   const { summary } = await summarize(repo, head, null, changes.map((c) => c.path));
-  const commit = await store.writeCommit({ tree, parents: head ? [head] : [], message: messageOf(kind, text, { files: changes.length, ...summary }) });
+  const commit = await store.writeCommit({ tree, parents: head ? [head] : [], message: messageOf(kind, text, { files: changes.length, ...summary }), by: (await readSharing(repo.gitDir))?.name });
   const message = `${kind}: ${text || kind}`;
   if (beside) await store.setRef(`refs/openfilm/kept/${commit}`, commit);
   else if (ref || !head) await store.setRef(ref ?? 'refs/heads/main', commit, { was: head, message });
@@ -516,7 +523,7 @@ export function saveVersion(root, { message = '', kind, unkept, onProgress } = {
  * does not have goes to the trash (history-restore.mjs).
  * @param {Repo} repo @param {string | null} head @param {string} to @param {{ discard?: boolean, progress?: Progress }} o
  */
-async function keptFirst(repo, head, to, { discard, progress }) {
+export async function keptFirst(repo, head, to, { discard, progress }) {
   const now = await folderNow(repo, head);
   const target = await readVersion(repo, to);
   /* footage going back put in the folder goes again, whether the film uses it now or not */

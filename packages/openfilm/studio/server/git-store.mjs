@@ -40,7 +40,7 @@ async function inflated(bytes, size) {
  * @typedef {'commit' | 'tree' | 'blob' | 'tag'} Type
  * @typedef {{ type: Type, data: Buffer }} GitObject
  * @typedef {{ mode: string, name: string, oid: string }} TreeEntry
- * @typedef {{ oid: string, tree: string, parents: string[], at: number, subject: string, body: string, message: string }} Commit
+ * @typedef {{ oid: string, tree: string, parents: string[], at: number, by: string, subject: string, body: string, message: string }} Commit
  *   `at`: when it was made (ms); `subject`: its message's first paragraph on one line; `body`: the rest
  * @typedef {{ name: string, oid: string | null }} Ref   `oid` null: a ref whose file does not say one
  */
@@ -64,6 +64,8 @@ const OFS_DELTA = 6, REF_DELTA = 7;
 
 /** Who makes the versions, as each commit says. */
 const IDENT = 'OpenFilm Studio <studio@openfilm.local>';
+/** Who a commit says made it; '' when it is Studio, for the one person here. @param {string} head */
+const authorOf = (head) => { const name = /^author (.*?) <[^>]*> \d+ [+-]\d+$/m.exec(head)?.[1] ?? ''; return name === 'OpenFilm Studio' ? '' : name; };
 
 /** Past this many new objects at once, they go in one pack: one file to put on the disk for good instead of hundreds. */
 const PACK_AT = 24;
@@ -778,17 +780,17 @@ export class GitStore {
     const commit = {
       oid, tree: /^tree ([0-9a-f]+)$/m.exec(head)?.[1] ?? '', parents: [...head.matchAll(/^parent ([0-9a-f]+)$/gm)].map((m) => m[1]),
       at: Number(/^committer .* (\d+) [+-]\d+$/m.exec(head)?.[1] ?? 0) * 1000,
-      subject: lines.slice(0, blank).join(' ').trim(), body: lines.slice(blank + 1).join('\n'), message,
+      by: authorOf(head), subject: lines.slice(0, blank).join(' ').trim(), body: lines.slice(blank + 1).join('\n'), message,
     };
     if (this.commits.size > 50_000) this.commits.clear();
     this.commits.set(oid, commit);
     return commit;
   }
 
-  /** Make a commit: → its id. @param {{ tree: string, parents?: string[], message: string, at?: number }} o */
-  writeCommit({ tree, parents = [], message, at = Date.now() }) {
+  /** Make a commit: → its id. `by`: whose work it is, when versions are shared (history-sync.mjs). @param {{ tree: string, parents?: string[], message: string, at?: number, by?: string }} o */
+  writeCommit({ tree, parents = [], message, at = Date.now(), by }) {
     const who = `${IDENT} ${stampOf(at)}`;
-    return this.write('commit', [`tree ${tree}`, ...parents.map((p) => `parent ${p}`), `author ${who}`, `committer ${who}`, '', message].join('\n'));
+    return this.write('commit', [`tree ${tree}`, ...parents.map((p) => `parent ${p}`), `author ${by ? `${by} <studio@openfilm.local> ${stampOf(at)}` : who}`, `committer ${who}`, '', message].join('\n'));
   }
 
   /** The commit an id names: itself, or what a tag on it points at. Null: neither. @param {string | null} oid */
