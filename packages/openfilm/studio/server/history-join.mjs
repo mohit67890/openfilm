@@ -309,6 +309,10 @@ export async function joinVersions(repo, { choices, who = '', undone = [], ...si
   const { laid: [began, laid, theirs, ...earlier], at } = await aligned(repo, [sides.base, sides.ours, sides.theirs, ...undone.flatMap((u) => [u.base, u.ours, u.theirs])]);
   /** what was asked about then, and theirs is not as ours was @type {Set<string>} */
   const ask = new Set();
+  /* a folder may be left that has only a compound clip another timeline plays */
+  const timelines = (/** @type {Version[]} */ versions) => Promise.all(versions.map(async (of) => new Set((await usesOf(repo, of)).keys())));
+  /* one of them deleted the timeline these markers are of: what the other put in them does not go, or stay, without a word */
+  const deletedIn = (/** @type {string} */ path, /** @type {Set<string>} */ had, /** @type {Set<string>} */ side) => { const part = isState(hooks, path) ? within(hooks, path) : null; return part !== null && had.has(part) && !side.has(part); };
   let base = began, own = laid;
   for (const [i, { afresh, moves: then }] of undone.entries()) {
     const [b, o, t] = earlier.slice(i * 3);
@@ -316,6 +320,8 @@ export async function joinVersions(repo, { choices, who = '', undone = [], ...si
       const [mine, other] = [o.get(path), t.get(path)];
       if (!alike(mine, was) && !alike(other, was) && !alike(mine, other) && !alike(theirs.get(path), mine)) ask.add(path);
     }
+    const [had, , others] = await timelines([b, o, t]);
+    for (const path of o.keys()) if (!b.has(path) && !theirs.has(path) && deletedIn(path, had, others)) ask.add(path);
     /* what got a name of its own then has that in theirs */
     if (!afresh) [base, own] = [await moved(repo, base, then), await moved(repo, own, then)];
   }
@@ -334,10 +340,7 @@ export async function joinVersions(repo, { choices, who = '', undone = [], ...si
     const [was, a, z] = [await textOf(repo, path, base.get(path)), await textOf(repo, path, o), await textOf(repo, path, t)];
     return a === null || z === null ? null : hooks.map((h) => h.join?.(path, was, a, z)).find((x) => typeof x === 'string') ?? null;
   };
-  /* a folder may be left that has only a compound clip another timeline plays */
-  const [had, mine, others] = await Promise.all([base, ours, theirs].map(async (of) => new Set((await usesOf(repo, of)).keys())));
-  /* one of them deleted the timeline these markers are of: what the other put in them does not go, or stay, without a word */
-  const deleted = (/** @type {string} */ path, /** @type {Set<string>} */ side) => { const part = isState(hooks, path) ? within(hooks, path) : null; return part !== null && had.has(part) && !side.has(part); };
+  const [had, mine, others] = await timelines([base, ours, theirs]), deleted = (/** @type {string} */ path, /** @type {Set<string>} */ side) => deletedIn(path, had, side);
   /** @type {Set<string>} */
   const picked = new Set();
   for (const path of paths) {

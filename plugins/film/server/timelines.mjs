@@ -660,8 +660,8 @@ function whereOf({ paths }, index) {
 /**
  * Which timeline is in each folder of a side whose list does not say it: an OpenFilm that does not know this wrote it, or it
  * is from before one was moved. It is the one that is there by `own`, unless its clips are clearly those of another of `by`.
- * When nothing says that any was ever moved its name says it too, and one that has both name and place is it, whatever is in
- * it: two versions of one cut have most clips in common, and a clip's id is only its file's name.
+ * One that has both the name and the place of one that never moved is that, whatever is in it, and when none ever did only one
+ * of its name can be another: two versions of one cut have most clips in common, and a clip's id is only its file's name.
  * ponytail: one made there with all else new, made the main one, and the old main one deleted, is taken for the old one,
  * and asked about as that; so are two versions of one cut that were swapped there and both edited, each for the other.
  * @param {Side} side @param {TimelineIndex} index @param {Side} by @param {TimelineIndex} was @param {(folder: string) => string} own
@@ -679,13 +679,15 @@ async function cameAgain(side, index, by, was, own, began = false) {
   const got = new Map(Object.entries(index.came ?? {}).map(([folder, which]) => [which, folder]));
   const folders = [...whereOf(side, { ...index, came: undefined }).values()], places = whereOf(by, was), here = folders.filter((folder) => index.came?.[folder] === undefined);
   const [now, then] = await Promise.all([Promise.all(here.map((folder) => clips(side, folder))), Promise.all([...places].filter(([which]) => !got.has(which)).map(async ([which, folder]) => ({ which, ...await clips(by, folder) })))]);
-  const there = new Set(places.values()), any = Object.entries(was.came ?? {}).some(([folder, which]) => folder !== which);
+  /* a new one's own mark is no move */
+  const stayed = (/** @type {string} */ folder, /** @type {string} */ which) => which === folder || which.startsWith(`${folder}#`);
+  const there = new Set(places.values()), any = Object.entries(was.came ?? {}).some(([folder, which]) => !stayed(folder, which));
   const pairs = now.flatMap((a) => then.flatMap((b) => {
     const its = own(a.folder) === b.which, named = called(index, a.folder) === called(was, b.folder), ids = both(a.ids, b.ids) / (Math.min(a.ids.size, b.ids.size) || 1);
     /* one goes to a new folder only by changing places with what is in its own then; and one whose first folder is not there yet is new */
-    const apart = a.folder !== b.folder && !there.has(a.folder) && !folders.includes(b.folder), [first, made] = b.which.split('#'), later = began && (a.folder || made) && !folders.includes(first);
+    const apart = a.folder !== b.folder && !there.has(a.folder) && !folders.includes(b.folder), later = began && !folders.includes(b.which.split('#')[0]);
     if (!its && (ids <= 0.5 || (!any && !named) || apart || later)) return [];
-    return [{ at: a.folder, which: b.which, like: its && named && !any ? Infinity : ids + 2 * both(a.tags, b.tags) / (a.tags.size + b.tags.size || 1) + (its ? 0.5 : 0) + (named ? 0.25 : 0) }];
+    return [{ at: a.folder, which: b.which, like: its && named && (began || stayed(b.folder, b.which)) ? Infinity : ids + 2 * both(a.tags, b.tags) / (a.tags.size + b.tags.size || 1) + (its ? 0.5 : 0) + (named ? 0.25 : 0) }];
   }));
   /** @type {Set<string>} */
   const found = new Set();
@@ -710,12 +712,12 @@ async function cameAgain(side, index, by, was, own, began = false) {
  * (history-join.mjs apart). Others (versions from before) are laid out as those are.
  * → for each the texts that are others then, by path (null: none there), and the files that are elsewhere; and where the
  * timeline in a folder is in one of the sides as it was. Null: nobody moved any, or it cannot be told.
- * @param {Side[]} all   what both started from, ours, theirs, and any others
+ * @param {Side[]} all   what both started from, ours, theirs, and the same three of each sync that was taken back
  * @returns {Promise<{ sides: { texts: Map<string, string | null>, files: Map<string, string> }[], at: (side: number, folder: string) => string } | null>}
  */
 export async function alignedTimelines(all) {
   const index = await Promise.all(all.map(async ({ read }) => indexIn(await read(INDEX))));
-  /* whoever moves one says so of the main one; one that does not, though another version does, may not know of it */
+  /* whoever moves one says so of the main one; one that does not, though another version does, may not know of it: its list is written then */
   const unsaid = index.map((of) => of.came?.[''] === undefined);
   const says = [2, 1].find((i) => !unsaid[i]) ?? [2, 1].find((i) => Object.keys(index[i].came ?? {}).length);
   if (unsaid[0] && says) index[0].came = await cameAgain(all[0], index[0], all[says], index[says], (folder) => folder, true);
@@ -725,6 +727,17 @@ export async function alignedTimelines(all) {
     const came = await cameAgain(all[i], index[i], all[0], index[0], (folder) => (known.has(folder) ? cameOf(index[0], folder) : folder));
     unsaid[i] = Boolean(index[0].came || Object.keys(came).length);
     if (unsaid[i]) index[i].came = came;
+  }
+  /* one that both have and what they began with has not is two new ones of one name: told apart, once one of them was made the main one */
+  const [old, own, other] = all.map((side, i) => whereOf(side, index[i]));
+  for (const [which, folder] of own) {
+    if (which.includes('#') || old.has(which) || (other.get(which) ?? folder) === folder) continue;
+    const mark = `${which}#${randomBytes(4).toString('hex')}`;
+    /* ours, now and in each sync taken back */
+    for (const [i, side] of all.entries()) {
+      const at = i % 3 === 1 ? whereOf(side, index[i]).get(which) : undefined;
+      if (at !== undefined) { index[i].came = { '': '', ...index[i].came, [at]: mark }; unsaid[i] = true; }
+    }
   }
   const where = all.map((side, i) => whereOf(side, index[i])), [base, ours, theirs] = where;
   /* a disk may take two names that differ by capitals or accents for one */
@@ -767,8 +780,8 @@ export async function alignedTimelines(all) {
   for (const [i, side] of where.entries()) for (const [which, folder] of side) {
     const at = to.get(which);
     if (!folder || !at || at === folder || whole.has(which)) continue;
-    /* what it has where it goes to, and what another one has where it was */
-    const there = new Set(all.flatMap((other, n) => [...where[n].get(which) === at ? inside(other, at) : [], ...where[n].get(which) !== folder && [...where[n].values()].includes(folder) ? inside(other, folder) : []]));
+    /* what it has where it goes to, and what another one has where it was (its own there is the same thing) */
+    const there = new Set(all.flatMap((other, n) => [...where[n].get(which) === at ? inside(other, at) : [], ...where[n].get(which) !== folder && [...where[n].values()].includes(folder) ? inside(other, folder).filter((rest) => !playing(n, `${folder}/${rest}`).includes(which)) : []]));
     if (goes(i, which, folder, at).some((rest) => there.has(rest))) whole.add(which);
   }
   const ways = where.map((side) => new Map([...side].flatMap(([which, folder]) => (to.get(which) === folder ? [] : [[folder, /** @type {string} */ (to.get(which))]]))));

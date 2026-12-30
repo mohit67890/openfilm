@@ -177,6 +177,23 @@ test('a compound clip in a timeline and one in the main timeline, both of the na
     const where = Object.fromEntries((await listTimelines(root)).map((t) => [t.name, t.folder]));
     for (const [name, id] of [['Second', 'tab'], ['Whole', 'hers'], ['Teaser', 'teaser']]) assert.match(read(root, plays(root, where[name] ?? where[`${name} (Bo)`], id)), new RegExp(`id="in-${id}"`), name);
   }
+  /* one puts the old main one back, the other makes a third that: a timeline with such a clip, changed by one of them, is no question */
+  const next = await pair();
+  await compound(next.ana, second, 'tab');
+  await createTimeline(next.ana, { name: 'Third' });
+  await makeMainTimeline(next.ana, second);
+  for (const root of [next.ana, next.bo]) await sync(root);
+  await makeMainTimeline(next.ana, 'timelines/Third');
+  swap(next.ana, 'timelines/Third/film.html', 'at="10"', 'at="11"');
+  await makeMainTimeline(next.bo, second);
+  await sync(next.ana);
+  assert.equal((await sync(next.bo)).conflicts, undefined);
+  await sync(next.ana);
+  for (const root of [next.ana, next.bo]) {
+    const { folder } = (await listTimelines(root)).find((t) => t.name === 'Second');
+    assert.equal(at(root, join(folder, 'film.html'), 'b'), 11);
+    assert.match(read(root, plays(root, folder, 'tab')), /id="in-tab"/);
+  }
 });
 
 test('footage one replaced under its name, while the other put the old one in a timeline: that plays what it did, beside the new', async () => {
@@ -383,11 +400,17 @@ test('two versions of one cut, made before a timeline said which it is, are not 
   swap(bo, `${V8}/film.html`, 'at="80"', 'at="88"');
   for (const root of [bo, ana]) assert.ok('sent' in await sync(root), 'nothing to ask');
   for (const root of [ana, bo]) assert.deepEqual(await told(root), { Whole: NaN, Second: NaN, 'v7 old': 70, v7: 88 });
-  /* both cut again, the second now of a clip the main one had */
+  /* both cut again, the second now of a clip the main one had; a new one made in Studio, which says which it is, is none that moved */
+  await createTimeline(ana, { name: 'Reel' });
+  for (const root of [ana, bo]) await sync(root);
   put(ana, 'film.html', film(clip('new', 0), clip('more', 10)));
   put(ana, TAB, film(clip('one', 0, '../../assets/shot.mp4')));
-  swap(bo, `${V7}/film.html`, 'at="70"', 'at="77"');
-  for (const root of [bo, ana, bo]) assert.ok('sent' in await sync(root), 'nothing to ask');
+  swap(bo, TAB, 'at="10"', 'at="11"');
+  await sync(bo);
+  const recut = await sync(ana);
+  assert.deepEqual(recut.conflicts.map((c) => c.name), ['Second']);
+  await sync(ana, answer(recut, 'mine'));
+  await sync(bo);
   for (const root of [ana, bo]) assert.deepEqual([(await listTimelines(root)).map((t) => [t.name, t.folder]).slice(0, 2), at(root, 'film.html', 'more'), at(root, TAB, 'one')], [[['Whole', ''], ['Second', 'timelines/Clip 2']], 10, 0]);
   /* one deleted, and a new one written with its clips: what the other did to it is asked about, and the new one stays */
   ({ ana, bo } = await start());
@@ -400,6 +423,32 @@ test('two versions of one cut, made before a timeline said which it is, are not 
   await sync(bo, answer(asked, 'mine'));
   await sync(ana);
   for (const root of [ana, bo]) assert.deepEqual(await told(root), { Whole: NaN, Second: NaN, v7: 77, v8: 80, v9: 90 });
+  /* a shorter main one, and the longer kept by hand as another: what the other did to it is of the main one, also with a new one made in Studio, which says which it is */
+  ({ ana, bo } = await start());
+  await createTimeline(ana, { name: 'Reel' });
+  for (const root of [ana, bo]) await sync(root);
+  put(ana, 'timelines/Old/film.html', film(clip('one', 0, '../../assets/shot.mp4'), clip('two', 10, '../../assets/shot.mp4')));
+  put(ana, 'film.html', film(clip('two', 5)));
+  await sync(ana);
+  swap(bo, 'film.html', 'at="10"', 'at="11"');
+  const older = await sync(bo);
+  assert.deepEqual(older.conflicts.map((c) => c.name), ['Whole']);
+  await sync(bo, answer(older, 'mine'));
+  await sync(ana);
+  for (const root of [ana, bo]) assert.deepEqual([at(root, 'film.html', 'two'), at(root, 'timelines/Old/film.html', 'two'), (await listTimelines(root)).length], [11, 10, 6]);
+  /* both write one of a name by hand, and one makes theirs the main one: two timelines, whoever syncs first */
+  for (const first of ['maker', 'other']) {
+    ({ ana, bo } = await start());
+    put(ana, 'timelines/v9/film.html', cut(0, 9, 90));
+    put(bo, 'timelines/v9/film.html', cut(0, 9, 95));
+    await makeMainTimeline(ana, 'timelines/v9');
+    for (const root of first === 'maker' ? [ana, bo, ana, bo] : [bo, ana, bo, ana]) assert.ok('sent' in await sync(root), 'nothing to ask');
+    for (const root of [ana, bo]) {
+      const all = await listTimelines(root), { came } = json(root, '.openfilm/timelines.json');
+      assert.deepEqual(all.filter((t) => t.name.startsWith('v9')).map((t) => at(root, join(t.folder, 'film.html'), 'take2')).sort(), [90, 95]);
+      assert.deepEqual([all.length, at(root, 'film.html', 'take2'), new Set(Object.values(came)).size], [6, 90, Object.keys(came).length]);
+    }
+  }
   /* a short new one with a clip of the main one, which was deleted when another was made that: it is new */
   ({ ana, bo } = await start());
   await makeMainTimeline(ana, V8);
@@ -568,6 +617,21 @@ test('markers, names of timelines and what the film is posted with, both changed
   assert.deepEqual(asked.conflicts.map((c) => [c.name, c.gone]), [['The storm', 'theirs']]);
   await sync(bo, answer(asked, 'theirs'));
   assert.ok(!existsSync(join(bo, M)));
+  /* also its very first ones, and again after that sync was taken back and the other went on */
+  const first = 'timelines/Teaser/.openfilm/markers.json';
+  put(bo, first, JSON.stringify([{ id: 'm1', t: 1, name: 'first', color: 'red' }]));
+  await sync(ana);
+  await deleteTimeline(ana, 'timelines/Teaser');
+  await sync(ana);
+  await sync(bo, answer(await sync(bo), 'theirs'));
+  await undoSync(bo);
+  await sync(ana);
+  swap(ana, 'film.html', 'at="0"', 'at="1"');
+  await sync(ana);
+  const again = await sync(bo);
+  assert.deepEqual(again.conflicts?.map((c) => [c.name, c.gone]), [['Teaser', 'theirs']]);
+  await sync(bo, answer(again, 'mine'));
+  assert.deepEqual(marks(bo, 'timelines/Teaser'), ['first']);
   /* so do those nobody touched, when a compound clip of the deleted one is played in another timeline */
   const reused = await pair({ more: (root) => {
     for (const name of ['compound', 'unused']) put(root, `timelines/Clip 2/parts/${name}/film.html`, film(clip('in', 0, '../../../../assets/shot.mp4')));
