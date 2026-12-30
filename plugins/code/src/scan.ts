@@ -63,6 +63,8 @@ async function look(id: string, origin: string, budget: number, { fps, from = 0,
     while (typeof said()?.frame !== 'function') { if (broken) throw new Error(broken); await new Promise((go) => setTimeout(go, 10)); }
     const film = said()!;
     await film.ready;
+    /* a frame just made may have no size yet: everything would be off its picture, and the graphic have nothing on it */
+    while (!innerWidth || !innerHeight) await new Promise((go) => setTimeout(go, 10));
     const duration = Number(film.duration) > 0 && Number.isFinite(film.duration) ? Number(film.duration) : length;
     const first = Math.max(0, Math.floor(from * fps)), last = Math.min(Math.ceil(to * fps), Math.ceil(duration * fps - 1e-6) - 1);
     let since = performance.now();

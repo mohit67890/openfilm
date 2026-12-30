@@ -118,7 +118,7 @@ export async function saveClip(root, clipId, o = {}) {
     }
   }
   const name = o.name?.trim() || clip.src.split('/').pop()?.replace(/\.[^.]+$/, '') || clipId;
-  return keepBundle(from, files, { kind: 'clip', ...(graphic ? { id: randomUUID() } : {}), clip: { ...clip, src }, ...keptKeyframes(value, [clip]), ...bundleSizes(o) }, name, libraryRel(o.into ?? LIBRARY), o.poster ? () => /** @type {NonNullable<typeof o.poster>} */ (o.poster)(clip) : null);
+  return keepBundle(from, files, { kind: 'clip', ...(graphic ? { id: randomUUID(), ...(value?.stage ? { stage: value.stage } : {}) } : {}), clip: { ...clip, src }, ...keptKeyframes(value, [clip]), ...bundleSizes(o) }, name, libraryRel(o.into ?? LIBRARY), o.poster ? () => /** @type {NonNullable<typeof o.poster>} */ (o.poster)(clip) : null);
 }
 
 /**

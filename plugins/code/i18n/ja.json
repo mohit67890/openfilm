@@ -43,12 +43,13 @@
   "partsComing": "グラフィックの文字と画像を探しています…",
   "saveFirst": "コードに未保存の変更があります。先に「グラフィック」タブで保存してください",
   "template": "テンプレートとして保存",
-  "templateNew": "新規として保存",
-  "templateUpdate": "テンプレートを更新",
-  "templateOf": "テンプレート「{name}」から",
+  "templateNew": "新しいテンプレートとして保存",
+  "templateKeep": "テンプレートを保存",
+  "templateOf": "テンプレート「{name}」から作成。ここでの変更はこのフィルムだけに残ります。",
+  "templateEditing": "テンプレート「{name}」を編集中です。すでに使っているフィルムは変わりません。",
   "templateNone": "このグラフィックを保存して、ほかの動画でも使えます",
   "templateSaved": "「{name}」を自分のテンプレートに保存しました",
-  "templateUpdated": "「{name}」を更新しました。前の版はゴミ箱にあります",
+  "templateKept": "「{name}」を保存しました。前のバージョンはゴミ箱にあります。",
   "templateShow": "表示",
   "templateHeld": "コードに未保存の変更があります。先に保存してください"
 }

@@ -43,12 +43,13 @@
   "partsComing": "Buscando los textos e imágenes del gráfico…",
   "saveFirst": "Su código tiene cambios sin guardar: guárdalos antes en la pestaña Gráfico",
   "template": "Guardar como plantilla",
-  "templateNew": "Guardar como nueva",
-  "templateUpdate": "Actualizar plantilla",
-  "templateOf": "De la plantilla «{name}»",
+  "templateNew": "Guardar como plantilla nueva",
+  "templateKeep": "Guardar plantilla",
+  "templateOf": "Hecho con la plantilla «{name}». Los cambios de aquí se quedan en esta película.",
+  "templateEditing": "Estás editando la plantilla «{name}». Las películas que ya la usan no cambian.",
   "templateNone": "Guarda este gráfico para usarlo en cualquier vídeo",
   "templateSaved": "«{name}» está en Mis plantillas",
-  "templateUpdated": "«{name}» está al día. La versión anterior está en la Papelera.",
+  "templateKept": "«{name}» está guardada. La versión anterior está en la Papelera.",
   "templateShow": "Mostrar",
   "templateHeld": "Su código tiene cambios sin guardar: guárdalos antes"
 }

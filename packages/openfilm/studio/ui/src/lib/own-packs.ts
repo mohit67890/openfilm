@@ -116,3 +116,10 @@ export async function templateOf(of: { id: string } | { path: string }): Promise
   if (!response.ok) throw new Error(`Studio answered ${response.status}`);
   return ((await response.json()) as { template: GraphicTemplate | null }).template;
 }
+/** A template opened to be changed, by itself and out of every film: its project's id. */
+export async function openTemplate(path: string): Promise<string> {
+  const response = await fetch('/api/saved/template', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+  const value = await response.json().catch(() => ({})) as { project?: { id: string }; error?: string };
+  if (!response.ok || !value.project) throw new Error(value.error ?? `Studio answered ${response.status}`);
+  return value.project.id;
+}

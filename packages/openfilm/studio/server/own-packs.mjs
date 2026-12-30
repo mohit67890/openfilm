@@ -11,11 +11,14 @@
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { writeAtomic } from './atomic.mjs';
 import { trashFile } from './files.mjs';
 import { HttpError } from './http.mjs';
-import { LIBRARY, SavedError, libraryRel, libraryRoot, listLibrary } from './saved.mjs';
+import { isProjectFolder } from '../../src/project-folder.mjs';
+import { tellPlugins } from './plugin-hooks.mjs';
+import { TEMPLATES_EDITED, openProject, unlistProject } from './projects.mjs';
+import { LIBRARY, SavedError, libraryRel, libraryRoot, listLibrary, takeSaved } from './saved.mjs';
 
 /** The folder of the library the packs are in. */
 export const PACKS = 'OpenFilm Packs';
@@ -157,15 +160,19 @@ export async function editOwnPack(/** @type {unknown} */ body) {
 }
 
 /**
- * The template of a graphic in one's own packs, by its `id` (kept as it is renamed and moved among them) or by where it
+ * The template of a graphic in the library, by its `id` (kept as it is renamed and moved there) or by where it
  * is (`path`); null: it is not there any more, or is none.
  * @param {{ id?: string | null, path?: string | null }} of @returns {Promise<{ id: string, path: string, name: string } | null>}
  */
 export async function templateOf({ id, path }) {
   if (!id && !path) return null;
-  const { files } = await listLibrary({ at: `${LIBRARY}/${PACKS}`, recursive: true });
-  const found = files.find((file) => { const saved = /** @type {{ id?: string } | undefined} */ (file.saved); return saved?.id && (id ? saved.id === id : file.path === path); });
-  return found ? { id: /** @type {{ id: string }} */ (found.saved).id, path: found.path, name: /** @type {string} */ (found.path.split('/').at(-1)) } : null;
+  /* among the packs, else wherever in the library it was moved to */
+  for (const at of [`${LIBRARY}/${PACKS}`, LIBRARY]) {
+    const { files } = await listLibrary({ at, recursive: true }).catch(() => ({ files: [] }));
+    const found = files.find((file) => { const saved = /** @type {{ id?: string } | undefined} */ (file.saved); return saved?.id && (id ? saved.id === id : file.path === path); });
+    if (found) return { id: /** @type {{ id: string }} */ (found.saved).id, path: found.path, name: /** @type {string} */ (found.path.split('/').at(-1)) };
+  }
+  return null;
 }
 
 /**
@@ -185,4 +192,39 @@ export async function updateTemplate(id, save) {
   } catch (error) { await rm(made, { recursive: true, force: true }); throw error; }
   await rename(made, join(lib, rel));
   return had.path;
+}
+
+/** @type {Map<string, Promise<unknown>>} the templates on their way open, by id */
+const opening = new Map();
+
+/**
+ * A graphic's template opened to be changed, out of every film: a project of its own, in no list, whose film is that
+ * graphic alone. It stays, so what was not kept in the template yet is there the next time; what is changed in it goes
+ * into the template by `updateTemplate`, and by nothing else.
+ * @param {{ id?: string | null, path?: string | null }} of
+ */
+export async function openTemplate(of) {
+  const found = await templateOf(of);
+  if (!found) throw new SavedError('That template is not in your library any more.', 404);
+  const home = join(await libraryRoot(), TEMPLATES_EDITED, found.id), folder = join(home, basename(found.path));
+  const before = opening.get(found.id);
+  const ready = (async () => {
+    await before?.catch(() => {});
+    const [had] = (await readdir(home).catch(() => [])).filter((name) => isProjectFolder(join(home, name)));
+    if (had) { if (had !== basename(folder)) await rename(join(home, had), folder); return; }
+    /* what was cut short has no film yet: from the start */
+    await rm(home, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+    try {
+      const { stage, w, h } = JSON.parse(await readFile(join(await libraryRoot(), libraryRel(found.path), 'saved.json'), 'utf8'));
+      const taken = /** @type {{ clip: object, keyframes?: object }} */ (await takeSaved(folder, found.path));
+      const begun = { clips: [{ track: 0, at: 0, clip: taken.clip }], ...(taken.keyframes ? { keyframes: taken.keyframes } : {}), files: [], music: null, shape: stage ?? (w && h ? { w, h } : null) };
+      await tellPlugins('created', [folder, { begun }]);
+    } catch (error) { await rm(home, { recursive: true, force: true }); throw error; }
+  })();
+  opening.set(found.id, ready);
+  try { await ready; } finally { if (opening.get(found.id) === ready) opening.delete(found.id); }
+  const project = await openProject(folder);
+  await unlistProject(project.id);
+  return project;
 }

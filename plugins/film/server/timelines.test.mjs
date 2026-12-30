@@ -117,6 +117,21 @@ test('the main timeline first, named as the person named it; a new one blank on 
   assert.equal(timelineOuter(root), root);
 });
 
+test("a copy's graphics are its own, beside the first: clips on one page there are on one page of its own here", async () => {
+  mkdirSync(join(root, 'scenes/orbit'), { recursive: true });
+  writeFileSync(join(root, 'scenes/title.html'), '<p>Title</p>');
+  writeFileSync(join(root, 'scenes/orbit/index.html'), '<p>Orbit</p>');
+  writeFileSync(join(root, 'film.html'), FILM.replace('</section>', '<iframe id="u" src="scenes/title.html#t=3,5" at="4"></iframe><iframe id="o" src="scenes/orbit/index.html#t=0,2" at="6"></iframe></section>'));
+  const pages = (folder) => srcs(readFileSync(join(root, folder, 'film.html'), 'utf8')).filter((src) => src.endsWith('.html'));
+  const copy = await createTimeline(root, { name: 'Copy', from: '' });
+  assert.deepEqual(pages(copy), ['../../scenes/title 2.html', '../../scenes/title 2.html', '../../scenes/orbit/orbit 2.html']);
+  writeFileSync(join(root, 'scenes/title 2.html'), '<p>Changed</p>');
+  const again = await createTimeline(root, { name: 'Again', from: copy });
+  assert.equal(pages(again)[0], '../../scenes/title 3.html');
+  assert.equal(readFileSync(join(root, 'scenes/title 3.html'), 'utf8'), '<p>Changed</p>');
+  assert.equal(readFileSync(join(root, 'scenes/title.html'), 'utf8'), '<p>Title</p>');
+});
+
 test("a new timeline's files are told to Studio as written, so its journal never takes them for an agent's turn running meanwhile", async () => {
   const told = [];
   /* by the project's path, in /s on every system */

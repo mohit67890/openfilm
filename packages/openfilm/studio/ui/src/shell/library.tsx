@@ -33,6 +33,7 @@ import { fileRef, stillUrl } from '@/lib/file-refs';
 import type { MediaListing, MediaSources, WorkspaceResource } from '@/lib/workspace-resources';
 import type { ResourceKind } from '@/lib/resource-drag';
 import { LibraryDrawer, type LibraryActions } from '@/components/library/LibraryDrawer';
+import { useEditTemplate } from '@/components/library/edit-template';
 import { LibraryPage } from '@/components/LibraryPage';
 import { PluginsWindow } from '@/components/PluginsWindow';
 import { CommunityBoundary } from '@/components/CommunityBoundary';
@@ -253,7 +254,9 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   };
   /* a file of the library here is the Library's too: its stars on its tile, its stars and a collection on its
      right-click (as on the Library's page) */
+  const editTemplate = useEditTemplate((error) => showToast(error instanceof Error ? error.message : String(error)));
   const libraryMenu = (files: WorkspaceResource[]) => [
+    ...editTemplate(files),
     ...starMenu(files),
     ...(files.length ? [...libraryFileItems(shelf, files.map((f) => f.path),
       { rating: t('desktopNavigation.libRating'), none: t('desktopNavigation.libNoRating'), collection: t('desktopNavigation.libAddToCollection'), newName: t('desktopNavigation.libNewCollectionName') },

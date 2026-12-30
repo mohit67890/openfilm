@@ -1,18 +1,15 @@
 import { addPluginWords, lookup } from 'openfilm/studio';
-import { filmSrcIsLibrary, isTextClip } from '@openfilm/film/page';
+import { isGraphicPage } from '@openfilm/film/page';
 import type { CutClip, CutState, cut } from 'openfilm/workbench/cut';
 import { CodeTab } from './CodeTab';
 import { LaneHead, PartsLane, lane } from './PartsLane';
 import { PartTimes } from './PartTimes';
-import { pathOf } from './draft';
 
 addPluginWords('code', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 const languages = ['en', 'zh-CN', 'ja', 'ko', 'es'] as const;
 const words = (key: string) => Object.fromEntries(languages.map((language) => [language, lookup(`plugin.code.${key}`, language)]));
 
-/** A graphic of the project's own: not a page of the library's (words, a filter, a sticker), another timeline, or a page on the web. */
-const ownPage = ({ kind, src }: CutClip) => kind === 'page' && !filmSrcIsLibrary(src) && !isTextClip(src)
-  && !/^([a-z][a-z0-9+.-]*:|\/)/i.test(src) && !/(^|\/)film\.html$/.test(pathOf(src));
+const ownPage = ({ kind, src }: CutClip) => kind === 'page' && isGraphicPage(src);
 
 /**
  * The graphic in hand in Cut: what is on it and when, a tab of the inspector (and of the clip's right-click menu) and

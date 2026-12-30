@@ -12,7 +12,7 @@ import { BookmarkPlus, ClipboardCopy, ClipboardPaste, FolderOpen, Gauge, Layers,
 import { copiedKeys, curveAt, curvedMotion, keyId, movedKeys, pastedKeys, poseAt, withoutKeys, type CopiedKeys } from '../lib/motion-keys';
 import { CoverDesigner } from './cover/CoverDesigner';
 import {
-  useFrame, useKeyHint, useLanguage, useLibraryIndex, useMediaImages, usePageInFront, usePluginsOn, usePublishWiring, useRecorder, useSteady, useT,
+  useFrame, useKeyHint, useLanguage, useLibraryIndex, useMediaImages, usePageInFront, usePluginsOn, useProject, usePublishWiring, useRecorder, useSteady, useT,
 } from 'openfilm/studio/react';
 import { useCutHand, type CutHand } from '../editor/use-cut-hand';
 import { cut, laneHeight, publishCut, showSection, useAdded, wordsIn, type CutChange, type CutClip, type CutDraft, type CutFile, type CutPart, type CutState, type CutText } from '../extend';
@@ -55,7 +55,7 @@ import {
 import { attrsOf, isShot, motionKeyframes, pasteAttrs, type AttrGroup, type CopiedAttrs } from '../lib/clip-attrs';
 import { cutPoints, nextCut } from '../lib/timeline-nav';
 import { anyLocked, lockedEdits } from '../lib/track-lock';
-import { placeMedia, type OutsideStep, type SourceRange } from '@openfilm/film/page';
+import { isGraphicPage, placeMedia, type OutsideStep, type SourceRange } from '@openfilm/film/page';
 import { mediaRunFiles } from '../lib/media-run';
 import { LibraryTrial, type TemplatePreviewState } from './library/LibraryTrial';
 import { useLibraryGeneration } from './library/useLibraryGeneration';
@@ -140,6 +140,7 @@ import {
   type LayerClipboard,
 } from '../lib/layer-clipboard';
 import { clipMoved, copiedClips, copiedFor, keyframesFor, useCopiedClips } from '../lib/clip-clipboard';
+import { graphicCopies, inOneStep, withOwnPages, writeBeside } from '../lib/own-page';
 import { useProjectTimelineFit } from '../lib/timeline-fit';
 import { idsIn, pastedElsewhere, pastedPage, withoutPaste, withPaste, type PasteItem, type PasteLayer, type PastedPage } from '../lib/layer-paste';
 import { pasteTargets, targetById } from '../lib/layer-paste-target';
@@ -1193,7 +1194,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const filmEdit = film.edit;
   const filmRecord = film.record;
   const filmHold = film.hold;
-  const edit = React.useCallback(async (ops: Op[], label?: string, quiet?: boolean, outside?: OutsideStep): Promise<string | null> => {
+  const edit = React.useCallback(async (ops: Op[], label?: string, quiet?: boolean, outside?: OutsideStep, elsewhere = false): Promise<string | null> => {
     stageControl.current?.flushPending();
     /* a text of the library put in without a box of its own would be laid out over the whole picture, its words in
        the middle of an empty page as big as the frame: it gets its catalog shape's box (libraryBox) */
@@ -1209,7 +1210,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     /* the caption tracks' cues are clips of the timeline (lib/caption-blocks): what an edit does to them is written to
        their files first, and is one undo step with what it does to film.html */
     const current = filmRef.current;
-    if (!current || outside || !current.tracks.some((tr) => tr.captions)) return filmEdit(ops, label, quiet, outside);
+    /* a graphic copied, or put in once more, has a page of its own (lib/own-page), one step with the clip */
+    const write = async (asked: Op[], along?: OutsideStep): Promise<string | null> => {
+      const copies = graphicCopies(asked, (current?.tracks ?? []).flatMap((tr) => tr.clips) as unknown as Clip[], elsewhere);
+      if (!copies.length) return filmEdit(asked, label, quiet, along);
+      const pages = await withOwnPages(projectId, asked, copies);
+      if (typeof pages === 'string') return pages;
+      const why = await filmEdit(pages.ops, label, quiet, along ? inOneStep([along, pages.step]) : pages.step);
+      if (why) await pages.step.undo();
+      return why;
+    };
+    if (!current || outside || !current.tracks.some((tr) => tr.captions)) return write(ops, outside);
     const split = cueEditOf(current as never, ops, (src) => captionTrackNow(projectId, src), copiedClips.get()?.cues ?? NO_CUES);
     if (!split) return t('plugin.cut.captionTrack.onlyCues');
     const cues = split.files.length ? await writeCaptionTracksWith(projectId, split.files) : null;
@@ -1229,7 +1240,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       followSelection();
       return null;
     }
-    const why = await filmEdit(filmOps, label, quiet, cues ?? undefined);
+    const why = await write(filmOps, cues ?? undefined);
     if (why && cues) await cues.undo();
     if (!why) followSelection();
     return why;
@@ -2019,10 +2030,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       for (const at of out.ats) if (at) copies.push({ clip: into.id, at });
       made.push(...out.ats);
     }
-    const outside: OutsideStep = {
-      undo: async () => { for (const st of [...steps].reverse()) { const why = await st.undo(); if (why) return why; } return null; },
-      redo: async () => { for (const st of steps) { const why = await st.redo(); if (why) return why; } return null; },
-    };
+    const outside = inOneStep(steps);
     if (ops.length) {
       const failed = await edit(ops, 'plugin.cut.history.stepPaste', false, outside);
       if (failed) { await undoAll(); return failed; }
@@ -2045,27 +2053,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const text = out.text;
     try {
       if (shared) {
-        const dot = into.src.lastIndexOf('.');
-        const [stem, ext] = dot > into.src.lastIndexOf('/') ? [into.src.slice(0, dot), into.src.slice(dot)] : [into.src, '.html'];
-        let path = '';
-        let rev: string | null = null;
-        for (let k = 2; rev == null; k++) {
-          path = `${stem} ${k}${ext}`;
-          rev = await filmApi.writePage(projectId, path, text, null).catch((e: unknown) => {
-            if (e instanceof ApiError && e.status === 409 && k < 50) return null;
-            throw e;
-          });
-        }
-        const made = rev;
+        const { path, step } = await writeBeside(projectId, into.src, text);
         ops.unshift({ op: 'set', clip: into.id, field: 'src', value: path });
-        return {
-          src: path,
-          step: {
-            /* written since (the agent): kept, the clip goes back to the page it showed */
-            undo: () => filmApi.writePage(projectId, path, null, made, true).then(() => null, () => null),
-            redo: () => filmApi.writePage(projectId, path, text, null).then(() => null),
-          },
-        };
+        return { src: path, step };
       }
       const path = into.src;
       const made = await filmApi.writePage(projectId, path, text, page.rev);
@@ -2153,7 +2143,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     });
     /* from another film: the keyframes its clips play, where this one has none of that name */
     const keys = other ? keyframesFor(pasted, board.keyframes, filmRef.current?.keyframes) : null;
-    return edit(keys ? [...written, keys] : written, 'plugin.cut.history.stepPaste');
+    return edit(keys ? [...written, keys] : written, 'plugin.cut.history.stepPaste', false, undefined, other);
   }, [pasteHere, clipboard, timelineTracks, selectedClips, pasteLayers, editModel, edit, t, toast, projectId, timelineFolder]);
   /** Room for clips dropped onto a track (an insert pushes on, an overwrite cuts out): after the inserts, in one edit. */
   const roomFor = React.useCallback((spans: { track: number | { insert: number } | undefined; atSec: number; durMs: number }[], mode?: EditMode): Op[] => {
@@ -4520,6 +4510,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       onSelect: () => { if (clicked.loc) selectStageClip(clicked.loc); openSection(`${s.plugin}:${s.id}`); setInspectorContent('selection'); setInspectorOpen(true); },
     }));
   };
+  /* a template opened to be changed (its project holds that graphic alone): in hand at once, on the tab it is changed in */
+  const isTemplate = Boolean(useProject(projectId)?.template), taken = React.useRef(false);
+  React.useEffect(() => {
+    if (!isTemplate || taken.current) return;
+    const graphic = timelineTracks.flatMap((tr) => tr.blocks).find((b) => isGraphicPage(b.src)), [open] = addedEntries(graphic);
+    if (!graphic || !open || !('onSelect' in open)) return;
+    taken.current = true;
+    open.onSelect?.();
+    /* at its middle: its first frame is often empty */
+    seek((graphic.startMs + graphic.endMs) / 2);
+  }, [isTemplate, timelineTracks, sectionsAdded]); // eslint-disable-line react-hooks/exhaustive-deps
   const timelineMenuExtra = React.useCallback((blocks: readonly TimelineBlock[], clicked?: TimelineBlock) => {
     if (!blocks.length) return [];
     const lead = referEntry(() => blocks.map(refOfBlock));
