@@ -17,6 +17,7 @@ import {
 } from '@/lib/project-sources';
 import { CardButton } from './Card';
 import { ConfirmDialog } from './ConfirmDialog';
+import { FootageFolder } from './FootageFolder';
 import { GitHubSignIn } from './GitHubSignIn';
 
 /** Both the sidebar and Projects open existing folders first and ask before starting a film in a plain folder. */
@@ -484,6 +485,9 @@ export function GitHubDialog({
   const [offerVideo, setOfferVideo] = React.useState(false);
   /* a private film, and nobody signed in to GitHub here: that first, then it is got again */
   const [signingIn, setSigningIn] = React.useState(false);
+  /* a film people share: where its footage is on this computer, asked for once it is known to be one; `wrong`: not there */
+  const [footage, setFootage] = React.useState<{ folder: string; wrong: boolean } | null>(null);
+  const folder = React.useRef('');
   const say = React.useCallback((code: string | null | undefined, message: string) => {
     const key = fetchErrorKey(code);
     setOfferVideo(code === 'remix-video');
@@ -508,6 +512,7 @@ export function GitHubDialog({
       if (last.state === 'done' && last.project) onDone(last.project.id);
       else if (last.state === 'failed') {
         if (last.code === 'signed-out') setSigningIn(true);
+        else if (['footage', 'footage-away', 'footage-apart', 'missing-media'].includes(last.code ?? '')) setFootage({ folder: folder.current, wrong: !!folder.current });
         else if (last.code !== 'cancelled') say(last.code, last.error ?? '');
         setJob(null);
       }
@@ -520,7 +525,7 @@ export function GitHubDialog({
   const fromVideo = React.useRef(resume?.videoOnly ?? false);
   const get = React.useCallback((address: string, videoOnly = false) => {
     fromVideo.current = videoOnly;
-    return watch(() => sourcesApi.startFetch(address, videoOnly));
+    return watch(() => sourcesApi.startFetch(address, videoOnly, folder.current));
   }, [watch]);
 
   /* closed or gone while it runs: it is stopped (a half-fetched copy is never left) */
@@ -600,7 +605,7 @@ export function GitHubDialog({
                 autoFocus
                 value={url}
                 disabled={running}
-                onChange={(event) => { setUrl(event.target.value); setError(null); }}
+                onChange={(event) => { setUrl(event.target.value); setError(null); setFootage(null); folder.current = ''; }}
                 placeholder={t('projects.fetch.placeholder')}
                 spellCheck={false}
                 autoComplete="off"
@@ -612,7 +617,12 @@ export function GitHubDialog({
               {error ? t('projects.fetch.retry') : t('projects.fetch.get')}
             </CardButton>
           </div>
-          <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-faint)]">{t('projects.fetch.hint')}</p>
+          {footage ? (
+            <div className="mt-4">
+              <p role={footage.wrong ? 'alert' : undefined} className={`text-[12px] leading-relaxed ${footage.wrong && !running ? 'text-[var(--err)]' : 'text-[var(--text)]'}`}>{t(footage.wrong && !running ? 'versions.footageWrong' : 'versions.footageGet')}</p>
+              <FootageFolder value={footage.folder} disabled={running} onChange={(next) => { folder.current = next; setFootage({ folder: next, wrong: false }); void get(url.trim()); }} />
+            </div>
+          ) : <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-faint)]">{t('projects.fetch.hint')}</p>}
           {running ? (
             <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--bg-field)] px-3.5 py-3">
               <FetchProgress job={job} />

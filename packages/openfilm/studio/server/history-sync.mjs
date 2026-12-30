@@ -2,7 +2,8 @@
 /**
  * A film shared by several people: each has the project whole, with its version history (history.mjs), and `sync` brings
  * the two together over a repository they all reach. It is git: the versions are pushed and fetched as they are, on a
- * branch of their own (BRANCH), by the person's git. Media goes beside it (history-shelf.mjs).
+ * branch of their own (BRANCH), by the person's git. Media goes through a folder on a shared disk (history-shelf.mjs); big
+ * footage linked from that folder (src/media-links.mjs) stays where it is, and is the same file for everyone.
  *
  * What it promises, and how:
  *
@@ -21,8 +22,9 @@
  */
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
+import { within } from './browse.mjs';
 import { eachLimited } from './clone.mjs';
 import { readSharing, writeSharing } from './history-records.mjs';
 import { acting, asItIs, historyDir, reading } from './history-open.mjs';
@@ -30,7 +32,7 @@ import { bringBack } from './history-restore.mjs';
 import { SHARED, commitFolder, folderNow, headOf, keptFirst, kindOf, lostNow, messageOf } from './history.mjs';
 import { githubToken } from './github-account.mjs';
 import { versionFiles } from './history-files.mjs';
-import { folderShelf, githubShelf, loginOf, offline, peopleOf, readyRepo, refused } from './history-shelf.mjs';
+import { folderShelf, footageFolder, loginOf, offline, peopleOf, readyRepo, refused } from './history-shelf.mjs';
 import { HistoryError, disk, isFull, noRoom, readTree, readVersion, textOf, writeTree } from './history-store.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 
@@ -61,9 +63,11 @@ export const githubRepo = (url) => /^https:\/\/github\.com\/([A-Za-z0-9][\w.-]*\
 const signedOut = () => new HistoryError('not signed in to GitHub: run `gh auth login`', 401, 'signed-out');
 
 /** What is asked of the place a film is shared: git's address and the way in, its media, and (`make`) what the person is called there. @typedef {{ url: string, env: Record<string, string>, shelf: Shelf, name: string }} Place */
+/** @typedef {(url: string, o?: { footage?: string }) => Promise<Place>} FindPlace */
 
-/** @param {string} url @param {{ make?: boolean }} [o] `make`: a repository is made when the person has none there @returns {Promise<Place>} */
-export async function placeOf(url, { make = false } = {}) {
+/** @param {string} url @param {{ make?: boolean, footage?: string }} [o] `make`: a repository is made when the person has none there; `footage`: the folder its media goes through @returns {Promise<Place>} */
+export async function placeOf(url, { make = false, footage } = {}) {
+  const shelf = folderShelf(footage, basename(url).replace(/\.git$/, ''));
   const repo = githubRepo(url);
   if (repo) {
     const token = await githubToken();
@@ -71,10 +75,10 @@ export async function placeOf(url, { make = false } = {}) {
     const { name } = await readyRepo({ repo, token, make });
     /* the key in git's surroundings, not among its arguments, which other programs can read */
     const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}` };
-    return { url: `https://github.com/${repo}.git`, env, shelf: githubShelf({ repo, token }), name };
+    return { url: `https://github.com/${repo}.git`, env, shelf, name };
   }
   /* a folder: for tests, which reach no network */
-  if (process.env.OPENFILM_SYNC_FOLDERS === '1' && isAbsolute(url)) return { url, env: {}, shelf: folderShelf(`${url}-media`), name: '' };
+  if (process.env.OPENFILM_SYNC_FOLDERS === '1' && isAbsolute(url)) return { url, env: {}, shelf, name: '' };
   throw new HistoryError('a film is shared in a repository on GitHub: https://github.com/<owner>/<name>', 400, 'address');
 }
 
@@ -162,6 +166,9 @@ async function mediaIn(repo, commits) {
   return out;
 }
 
+/** Whether what a version links to is in the shared folder, where the others have it too. @param {import('./history-store.mjs').Place} place @param {string | undefined} footage */
+const reached = (place, footage) => Boolean(footage) && [place.to, place.link.to].every((to) => within(/** @type {string} */ (footage), to));
+
 /** How far the media is, in bytes. @param {Progress | undefined} progress @param {'get' | 'send'} phase @param {number} total */
 function counted(progress, phase, total) {
   let done = 0, told = 0;
@@ -175,12 +182,17 @@ function counted(progress, phase, total) {
 
 /**
  * Their versions' media, here and whole. What the newest names has to be; an older version's that is nowhere is that
- * version's loss alone. @param {string} root @param {Shelf} shelf @param {{ theirs: string, known: string | null }} o @param {Progress} [progress]
+ * version's loss alone. Footage they linked is looked for where it is. @param {string} root @param {Shelf} shelf @param {{ theirs: string, known: string | null, footage?: string }} o @param {Progress} [progress]
  */
-async function bringMedia(root, shelf, { theirs, known }, progress) {
+async function bringMedia(root, shelf, { theirs, known, footage }, progress) {
   const repo = /** @type {Repo} */ (asItIs(root));
   const wanted = await mediaIn(repo, await newIn(repo, theirs, known));
-  const now = new Set([...(await readVersion(repo, theirs)).values()].flatMap((e) => (e.media ? [e.media.sha256] : [])));
+  const newest = await readVersion(repo, theirs), had = known ? await readVersion(repo, known) : new Map();
+  /** @type {string[]} */
+  const apart = [];
+  for (const [path, e] of newest) if (e.place && !alike(e, had.get(path)) && !(reached(e.place, footage) && (await stat(e.place.to).catch(() => null))?.size === e.place.size)) apart.push(path);
+  if (apart.length) throw new HistoryError('footage linked from the shared disk is not found on this computer', 409, 'footage-apart', { files: apart });
+  const now = new Set([...newest.values()].flatMap((e) => (e.media ? [e.media.sha256] : [])));
   for (const name of await readdir(repo.media.dir).catch(() => /** @type {string[]} */ ([]))) if (name.startsWith('incoming-')) await rm(join(repo.media.dir, name), { force: true });
   /** @type {(Media & { path: string })[]} */
   const missing = [];
@@ -205,15 +217,21 @@ async function bringMedia(root, shelf, { theirs, known }, progress) {
   });
 }
 
-/** Our versions' media, there and whole: what the newest names is looked for there each time, so one lost there is sent again. @param {string} root @param {Shelf} shelf @param {{ ours: string, known: string | null }} o @param {Progress} [progress] */
-async function sendMedia(root, shelf, { ours, known }, progress) {
+/** Our versions' media, there and whole: what the newest names is looked for there each time, so one lost there is sent again. @param {string} root @param {Shelf} shelf @param {{ ours: string, known: string | null, footage?: string }} o @param {Progress} [progress] */
+async function sendMedia(root, shelf, { ours, known, footage }, progress) {
   const repo = /** @type {Repo} */ (asItIs(root));
-  const linked = [...await readVersion(repo, ours)].filter(([, e]) => e.place).map(([path]) => path);
-  if (linked.length) throw new HistoryError('some footage is only linked from another place: bring it into the project first', 409, 'linked', { files: linked });
+  const linked = [...await readVersion(repo, ours)].filter(([, e]) => e.place && !reached(e.place, footage)).map(([path]) => path);
+  if (linked.length) throw new HistoryError('some footage is linked from a place the others do not reach', 409, 'linked', { files: linked });
   const tip = /** @type {import('./git-store.mjs').Commit} */ (await repo.store.commit(ours));
   const now = await mediaIn(repo, [tip]), wanted = new Map([...await mediaIn(repo, await newIn(repo, ours, known)), ...now]);
   if (!wanted.size) return;
-  const there = await shelf.list();
+  const theirs = known ? /** @type {import('./git-store.mjs').Commit} */ (await repo.store.commit(known)) : null, had = theirs ? await mediaIn(repo, [theirs]) : new Map();
+  const there = await shelf.list().catch((e) => {
+    /* the disk is not there, and nothing is for it: the edits go all the same */
+    if (e.code === 'footage-away' && [...wanted.keys()].every((sha) => had.has(sha))) return null;
+    throw e;
+  });
+  if (!there) return;
   const going = [...wanted.values()].filter((m) => there.get(m.sha256) !== m.size);
   /** @type {{ media: Media & { path: string }, from: string }[]} */
   const send = [];
@@ -383,25 +401,25 @@ async function sharingOf(root) {
  * This film and the shared one, made the same: theirs taken in, ours sent. `choices`: what to keep of what both changed,
  * as asked before; `back`: that it may take everyone back, as asked before. `settle`, `replacing`: as going back to a
  * version has them (server.mjs `putBack`).
- * @param {string} root @param {{ choices?: Choice[], back?: string, settle?: () => Promise<void>, replacing?: () => void, onProgress?: Progress, place?: (url: string) => Promise<Place> }} [o] @returns {Promise<Synced>}
+ * @param {string} root @param {{ choices?: Choice[], back?: string, settle?: () => Promise<void>, replacing?: () => void, onProgress?: Progress, place?: FindPlace }} [o] @returns {Promise<Synced>}
  */
 export function sync(root, { choices = [], back, settle, replacing, onProgress, place = placeOf } = {}) {
   return alone(root, async () => {
-    const sharing = await sharingOf(root);
-    const there = await place(sharing.url);
+    const { url, footage } = await sharingOf(root);
+    const there = await place(url, { footage });
     let got = 0, before = /** @type {string | null} */ (null);
     for (let turn = 0; turn < 5; turn += 1) {
       await settle?.();
       const ours = await keepOurs(root);
       const theirs = await fetchTheirs(root, there);
       if (!ours && !theirs) throw new HistoryError('there is nothing to share yet', 409, 'nothing');
-      if (theirs) await bringMedia(root, there.shelf, { theirs, known: ours }, onProgress);
+      if (theirs) await bringMedia(root, there.shelf, { theirs, known: ours, footage }, onProgress);
       const taken = await takeIn(root, { ours, theirs, choices, back, replacing }, onProgress);
       if ('again' in taken) continue;
       if (!('ours' in taken)) return taken;
       got += taken.got;
       before ??= taken.before;
-      await sendMedia(root, there.shelf, { ours: taken.ours, known: theirs }, onProgress);
+      await sendMedia(root, there.shelf, { ours: taken.ours, known: theirs, footage }, onProgress);
       if (taken.ours === theirs) return { sent: 0, got, before };
       const pushed = await git(historyDir(root), ['push', '--quiet', '--porcelain', there.url, `${taken.ours}:${BRANCH}`], there.env);
       if (!pushed.ok) {
@@ -435,7 +453,7 @@ export const undoSync = (root, { replacing, onProgress } = {}) => alone(root, ()
   /* what both sides started from: our version before it, once the shared film has that; else what it was */
   const base = await store.ref(SHARED) === head ? last.ours : last.base;
   if (base) await store.setRef(SHARED, base); else await store.deleteRefs([SHARED]);
-  await writeSharing(repo.gitDir, { url: sharing.url, name: sharing.name });
+  await writeSharing(repo.gitDir, { ...sharing, last: undefined });
   return { ...done, before };
 }, { onProgress }));
 
@@ -444,27 +462,35 @@ export const personName = (name) => String(name ?? '').replace(/[<>\u0000-\u001f
 
 /**
  * Share this project at `url`, or, with no `url`, share it no more (what is there stays there). `name`: whose work its
- * versions are, for the others: what the person is called on GitHub, unless told.
- * @param {string} root @param {{ url: string | null, name?: string }} o
+ * versions are, for the others: what the person is called on GitHub, unless told. `footage`: the folder on a shared disk
+ * its media goes through, as this computer has it.
+ * @param {string} root @param {{ url: string | null, name?: string, footage?: string }} o
  */
-export async function shareAt(root, { url, name }) {
+export async function shareAt(root, { url, name, footage }) {
   const address = url && githubRepo(url) ? `https://github.com/${githubRepo(url)}` : url;
+  const folder = address ? await footageFolder(footage, root) : undefined;
   const place = address ? await placeOf(address, { make: true }) : null;
   const who = personName(name || place?.name);
   return alone(root, () => acting(root, async (repo) => {
     const was = await readSharing(repo.gitDir);
     /* another place: what was shared with the one before says nothing of it */
     if (was && was.url !== address) await repo.store.deleteRefs([SHARED, INCOMING]);
-    await writeSharing(repo.gitDir, address ? { url: address, name: who } : null);
+    await writeSharing(repo.gitDir, address ? { url: address, name: who, footage: folder } : null);
     return { url: address ?? null, name: who };
   }));
 }
 
+/** Another folder for the footage of a film that is shared: the disk is elsewhere now. @param {string} root @param {unknown} folder */
+export const footageAt = (root, folder) => alone(root, () => acting(root, async (repo) => {
+  const sharing = await sharingOf(root);
+  await writeSharing(repo.gitDir, { ...sharing, footage: await footageFolder(folder, root) });
+}));
+
 /**
  * How this film and the shared one stand: versions to send and to get (`look`: asked there now, else as last seen), and
  * whether the last sync can be taken back; null: not shared. `from`: whose the versions to get are.
- * @param {string} root @param {{ look?: boolean, place?: (url: string) => Promise<Place> }} [o]
- * @returns {Promise<{ url: string, name: string, send: number, get: number, from: string[], undo: boolean } | null>}
+ * @param {string} root @param {{ look?: boolean, place?: FindPlace }} [o]
+ * @returns {Promise<{ url: string, name: string, footage?: string, send: number, get: number, from: string[], undo: boolean } | null>}
  */
 export async function sharingStatus(root, { look = false, place = placeOf } = {}) {
   const sharing = existsSync(historyDir(root)) ? await readSharing(historyDir(root)) : null;
@@ -480,7 +506,7 @@ export async function sharingStatus(root, { look = false, place = placeOf } = {}
     const work = async (/** @type {string | null} */ tip, /** @type {string | null} */ known) => (await newIn(repo, tip, known)).filter((c) => kindOf(c).kind !== 'joined');
     const come = await work(theirs, shared);
     return {
-      url: sharing.url, name: sharing.name, send: (await work(head, shared)).length, get: come.length,
+      url: sharing.url, name: sharing.name, footage: sharing.footage, send: (await work(head, shared)).length, get: come.length,
       from: [...new Set(come.map((c) => c.by).filter((by) => by))], undo: Boolean(sharing.last && sharing.last.to === head),
     };
   });
@@ -498,10 +524,15 @@ export async function filmPeople(root, o = {}) {
   return peopleOf({ repo, token, ...o });
 }
 
-/** About how much sharing the film sends, in bytes: what a version of it holds now, and media only older versions name. @param {string} root */
+/** About how much sharing the film copies to the shared disk, in bytes: what a version of it holds now but big footage linked from a disk, and media only older versions name. @param {string} root */
 export async function sizeToSend(root) {
   const holds = await versionFiles(root);
-  let bytes = [...holds.values()].reduce((sum, size) => sum + size, 0);
+  const { dev } = await stat(root, { bigint: true });
+  let bytes = 0;
+  for (const [path, size] of holds) {
+    const st = size >= disk.big ? await stat(join(root, path), { bigint: true }).catch(() => null) : null;
+    if (!st || !disk.apart(st, dev)) bytes += size;
+  }
   if (!existsSync(historyDir(root))) return bytes;
   await reading(root, async (repo) => {
     const { commit: head } = await headOf(repo);
@@ -518,8 +549,8 @@ export async function isShared(url) {
   return Boolean(said?.ok && said.out.trim());
 }
 
-/** A shared film brought into the empty folder of a new project. @param {string} root @param {{ url: string, name?: string, onProgress?: Progress, place?: (url: string) => Promise<Place> }} o */
-export async function openShared(root, { url, name, onProgress, place }) {
-  await shareAt(root, { url, name });
+/** A shared film brought into the empty folder of a new project. @param {string} root @param {{ url: string, name?: string, footage?: string, onProgress?: Progress, place?: FindPlace }} o */
+export async function openShared(root, { url, name, footage, onProgress, place }) {
+  await shareAt(root, { url, name, footage });
   return sync(root, { onProgress, ...(place ? { place } : {}) });
 }

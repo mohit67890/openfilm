@@ -2,12 +2,12 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import './own-temp.mjs';
 import { checkoutVersion, log, saveVersion, status } from '../../../packages/openfilm/studio/server/history.mjs';
-import { isShared, openShared, placeOf, shareAt, sharingStatus, sizeToSend, sync, undoSync } from '../../../packages/openfilm/studio/server/history-sync.mjs';
+import { footageAt, isShared, openShared, placeOf, shareAt, sharingStatus, sizeToSend, sync, undoSync } from '../../../packages/openfilm/studio/server/history-sync.mjs';
 import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
 import { historyHooks } from '../../../packages/openfilm/studio/server/plugin-hooks.mjs';
 import { editProjectFilm, settleProjectFilm } from '../../../plugins/film/server/film.mjs';
@@ -35,9 +35,10 @@ const files = (root, under = '') => Object.fromEntries(readdirSync(join(root, un
 const git = (root, ...args) => execFileSync('git', ['--git-dir', join(root, '.openfilm/history'), ...args], { encoding: 'utf8' }).trim();
 
 const TAB = 'timelines/Clip 2/film.html', COVER = 'covers/Wide/film.html';
-/** Ana shares a film of two timelines; Bo opens it. */
+/** Ana shares a film of two timelines, its footage on a disk both reach; Bo opens it. */
 async function pair({ media = 'a shot' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'of-sync-')), hub = join(dir, 'hub.git'), ana = join(dir, 'ana'), bo = join(dir, 'bo');
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'of-sync-'))), hub = join(dir, 'hub.git'), ana = join(dir, 'ana'), bo = join(dir, 'bo'), footage = join(dir, 'disk');
+  mkdirSync(footage);
   execFileSync('git', ['init', '-q', '--bare', hub]);
   for (const root of [ana, bo]) mkdirSync(join(root, '.openfilm'), { recursive: true });
   put(ana, 'film.html', film(clip('one', 0), clip('two', 10)));
@@ -48,10 +49,10 @@ async function pair({ media = 'a shot' } = {}) {
   put(ana, 'assets/tab.mp4', 'only the second timeline has this');
   put(ana, '.openfilm/timelines.json', JSON.stringify({ main: 'Whole', names: { 'timelines/Clip 2': 'Second' }, order: ['', 'timelines/Clip 2'] }));
   put(ana, 'timelines/Clip 2/.openfilm/markers.json', JSON.stringify([{ id: 'm1', t: 3, name: 'look here', color: 'red' }]));
-  await shareAt(ana, { url: hub, name: 'Ana' });
+  await shareAt(ana, { url: hub, name: 'Ana', footage });
   await sync(ana);
-  await openShared(bo, { url: hub, name: 'Bo' });
-  return { dir, hub, ana, bo };
+  await openShared(bo, { url: hub, name: 'Bo', footage });
+  return { dir, hub, ana, bo, footage };
 }
 const sound = (...roots) => { for (const root of roots) git(root, 'fsck', '--no-dangling', '--strict'); };
 
@@ -235,11 +236,11 @@ test('a file under a name of theirs that no version holds is kept before theirs 
 });
 
 test('another film, a shared film written over, and one that is gone are said, with nothing touched', async () => {
-  const { dir, hub, ana, bo } = await pair();
+  const { dir, hub, ana, bo, footage } = await pair();
   const other = join(dir, 'other');
   put(other, '.openfilm/id', 'x');
   put(other, 'film.html', film(clip('z', 0)));
-  await shareAt(other, { url: hub, name: 'Cy' });
+  await shareAt(other, { url: hub, name: 'Cy', footage });
   await assert.rejects(sync(other), code('unrelated'));
   assert.equal(at(other, 'film.html', 'z'), 0);
   swap(ana, 'film.html', 'at="10"', 'at="12"');
@@ -256,7 +257,7 @@ test('another film, a shared film written over, and one that is gone are said, w
 /* ── things going wrong ──────────────────────────────────────────────────── */
 
 /** The place as it is, but for what `over` says of its media. */
-const placeWith = (over) => async (url) => { const place = await placeOf(url); return { ...place, shelf: { ...place.shelf, ...over(place.shelf) } }; };
+const placeWith = (over) => async (url, o) => { const place = await placeOf(url, o); return { ...place, shelf: { ...place.shelf, ...over(place.shelf) } }; };
 const offline = () => Object.assign(new Error('gone'), { code: 'offline' });
 
 test('the connection lost while media comes, or goes: the film is as it was, and the next sync ends it', async () => {
@@ -278,11 +279,11 @@ test('the connection lost while media comes, or goes: the film is as it was, and
 });
 
 test('media damaged or missing where it is shared never reaches the film', async () => {
-  const { hub, ana, bo } = await pair();
+  const { ana, bo, footage } = await pair();
   put(ana, 'assets/new.mp4', 'Ana brought this');
   swap(ana, 'film.html', 'assets/shot.mp4', 'assets/new.mp4');
   await sync(ana);
-  const was = files(bo), shelf = `${hub}-media`;
+  const was = files(bo), shelf = join(footage, 'OpenFilm media', 'hub');
   const its = readdirSync(shelf).find((n) => readFileSync(join(shelf, n), 'utf8') === 'Ana brought this');
   writeFileSync(join(shelf, its), 'Ana brought thiS');
   await assert.rejects(sync(bo), code('damaged-media'));
@@ -294,6 +295,85 @@ test('media damaged or missing where it is shared never reaches the film', async
   await sync(ana);
   await sync(bo);
   assert.equal(read(bo, 'assets/new.mp4'), 'Ana brought this');
+});
+
+test('the repository has the edits alone: no video, sound or picture is ever in it', async () => {
+  const { hub, ana, bo, footage } = await pair();
+  put(bo, 'assets/new.mp4', 'Bo brought this');
+  swap(bo, TAB, '../../assets/tab.mp4', '../../assets/new.mp4');
+  await sync(bo);
+  const ids = execFileSync('git', ['--git-dir', hub, 'rev-list', '--objects', '--all'], { encoding: 'utf8' }).trim().split('\n').map((l) => l.slice(0, 40));
+  const all = execFileSync('git', ['--git-dir', hub, 'cat-file', '--batch'], { input: `${ids.join('\n')}\n`, encoding: 'latin1' });
+  assert.match(all, /<video id="two"/);
+  for (const media of ['a shot', 'only the cover has this', 'only the second timeline has this', 'Bo brought this']) {
+    assert.ok(!all.includes(media), media);
+    assert.ok(readdirSync(join(footage, 'OpenFilm media', 'hub')).some((n) => read(footage, `OpenFilm media/hub/${n}`) === media), media);
+  }
+  await sync(ana);
+  assert.deepEqual(files(ana), files(bo));
+});
+
+test('the shared disk not there: edits go and come all the same, new footage waits for it, and nothing is made in its place', async () => {
+  const { ana, bo, footage } = await pair();
+  renameSync(footage, `${footage}-away`);
+  swap(ana, 'film.html', 'at="10"', 'at="12"');
+  assert.equal((await sync(ana)).sent, 1);
+  assert.equal((await sync(bo)).got, 1);
+  assert.equal(at(bo, 'film.html', 'two'), 12);
+  put(bo, 'assets/new.mp4', 'Bo brought this');
+  swap(bo, TAB, '../../assets/tab.mp4', '../../assets/new.mp4');
+  await assert.rejects(sync(bo), code('footage-away'));
+  assert.ok(!existsSync(footage));
+  assert.equal((await sharingStatus(ana, { look: true })).get, 0, 'no version that lacks its media was sent');
+  /* there again, under another name on this computer */
+  await footageAt(bo, `${footage}-away`);
+  assert.equal((await sync(bo)).sent, 1);
+  await assert.rejects(sync(ana), code('footage-away'));
+  renameSync(`${footage}-away`, footage);
+  await sync(ana);
+  assert.equal(read(ana, 'assets/new.mp4'), 'Bo brought this');
+});
+
+test('footage linked from the shared folder is the same file for both, never copied; from elsewhere it is refused, and said where a computer has it not', { skip: process.platform === 'win32' && 'links need rights there' }, async (t) => {
+  const { dir, ana, bo, footage } = await pair(), own = { ...disk };
+  t.after(() => Object.assign(disk, own));
+  const raw = join(footage, 'raw'), away = join(dir, 'other disk'), inodes = new Set();
+  for (const at of [raw, away]) mkdirSync(at);
+  Object.assign(disk, { big: 1000, apart: (st) => inodes.has(st.ino) });
+  const shoot = (path, body) => { writeFileSync(path, body.repeat(2000)); inodes.add(statSync(path, { bigint: true }).ino); };
+  shoot(join(raw, 'day1.mov'), '1');
+  shoot(join(raw, 'day2.mov'), '2');
+  shoot(join(away, 'day3.mov'), '3');
+  const shelf = () => readdirSync(join(footage, 'OpenFilm media', 'hub')).length, had = shelf();
+  const use = (root, path, day, from) => { symlinkSync(join(from, day), join(root, 'assets', day)); swap(root, path, /assets\/\w+\.\w+/.exec(read(root, path))[0], `assets/${day}`); };
+  const size = await sizeToSend(ana);
+  /* each brings one in at the same time */
+  use(ana, 'film.html', 'day1.mov', raw);
+  use(bo, TAB, 'day2.mov', raw);
+  assert.ok(Math.abs(await sizeToSend(ana) - size) < 100, 'what is linked is not copied');
+  await sync(ana);
+  await sync(bo);
+  await sync(ana);
+  for (const root of [ana, bo]) for (const day of ['day1.mov', 'day2.mov']) {
+    assert.ok(lstatSync(join(root, 'assets', day)).isSymbolicLink(), day);
+    assert.equal(realpathSync(join(root, 'assets', day)), join(raw, day));
+  }
+  assert.deepEqual([(await status(ana)).changes, (await status(bo)).changes, shelf()], [null, null, had]);
+  /* a computer that has the shared folder, and not that clip in the same place */
+  const moved = join(dir, 'disk 1');
+  cpSync(footage, moved, { recursive: true });
+  shoot(join(raw, 'day4.mov'), '4');
+  use(ana, 'film.html', 'day4.mov', raw);
+  await sync(ana);
+  await footageAt(bo, moved);
+  const was = files(bo);
+  await assert.rejects(sync(bo), (e) => code('footage-apart')(e) && assert.deepEqual(e.extra.files, ['assets/day4.mov']) === undefined);
+  assert.deepEqual(files(bo), was);
+  await footageAt(bo, footage);
+  await sync(bo);
+  /* from a disk the others do not have */
+  use(bo, TAB, 'day3.mov', away);
+  await assert.rejects(sync(bo), (e) => code('linked')(e) && assert.deepEqual(e.extra.files, ['assets/day3.mov']) === undefined);
 });
 
 test('no room on the disk is said before anything comes', async (t) => {

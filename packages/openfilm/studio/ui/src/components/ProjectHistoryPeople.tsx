@@ -4,11 +4,12 @@ import { Check, Copy, Loader2, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { historyApi, historyErrorText, type HistoryResult, type People } from '@/lib/project-history';
 import { formatBytes } from '@/lib/project-sources';
+import { FootageFolder } from './FootageFolder';
 import { Ask } from './ProjectHistoryParts';
 import { Tooltip } from './Tooltip';
 
-export function SharedPeople({ projectId, url, busy, onSignIn, onStop, onClose }: {
-  projectId: string; url: string; busy: boolean; onSignIn: () => void; onStop: () => void; onClose: () => void;
+export function SharedPeople({ projectId, url, footage, busy, onFootage, onSignIn, onStop, onClose }: {
+  projectId: string; url: string; footage: string; busy: boolean; onFootage: (folder: string) => void; onSignIn: () => void; onStop: () => void; onClose: () => void;
 }) {
   const t = useT();
   const [all, setAll] = React.useState<People | null>(null);
@@ -80,6 +81,8 @@ export function SharedPeople({ projectId, url, busy, onSignIn, onStop, onClose }
           {copied ? <Check size={12} /> : <Copy size={12} />}{t(copied ? 'versions.copiedAddress' : 'versions.copyAddress')}
         </button>
       </div>
+      <p className="mt-3 text-[11.5px] leading-relaxed text-[var(--text-muted)]">{t('versions.footageHere')}</p>
+      <FootageFolder value={footage} disabled={busy} onChange={onFootage} />
     </Ask>
   );
 }

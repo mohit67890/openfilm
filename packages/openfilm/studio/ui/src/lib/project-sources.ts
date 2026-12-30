@@ -325,7 +325,8 @@ export const sourcesApi = {
   browse: (path?: string | null) => call<BrowseListing>(`browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
   /** opens the folder only when it holds a film: else a SourceError with code 'not-a-project' (or 'not-found') */
   openExisting: (path: string) => call<{ project: { id: string } }>('projects', 'POST', { path, create: false }).then((r) => r.project),
-  startFetch: (url: string, videoOnly = false) => call<{ job: FetchJob }>('projects/fetch', 'POST', { url, ...(videoOnly ? { videoOnly } : {}) }).then((r) => r.job),
+  /** `footage`: the folder on a shared disk where the media of a film people share is */
+  startFetch: (url: string, videoOnly = false, footage = '') => call<{ job: FetchJob }>('projects/fetch', 'POST', { url, ...(videoOnly ? { videoOnly } : {}), ...(footage ? { footage } : {}) }).then((r) => r.job),
   fetchJob: (id: string) => call<{ job: FetchJob }>(`projects/fetch/${encodeURIComponent(id)}`).then((r) => r.job),
   cancelFetch: (id: string) => call<object>(`projects/fetch/${encodeURIComponent(id)}`, 'DELETE'),
   news: () => call<{ news: News[] }>('news').then((r) => r.news, () => [] as News[]),

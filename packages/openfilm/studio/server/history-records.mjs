@@ -67,15 +67,16 @@ export async function dropRecord(gitDir, name) {
 const SHARING = 'sharing.json';
 /**
  * Where the project is shared, and who the person here is there (history-sync.mjs); null: it is not.
+ * `footage`: the folder on a shared disk its media goes through, where this computer has it.
  * `last`: the sync that can be taken back: the version it made (`to`), the film before it (`from`), our newest
  * version then (`ours`: `from`, but when what no version held was kept first), and what was shared then (`base`).
- * @typedef {{ url: string, name: string, last?: { to: string, from: string, ours: string, base: string | null } }} Sharing
+ * @typedef {{ url: string, name: string, footage?: string, last?: { to: string, from: string, ours: string, base: string | null } }} Sharing
  * @param {string} gitDir @returns {Promise<Sharing | null>}
  */
 export const readSharing = (gitDir) => readRecord(gitDir, SHARING, (raw) => {
   if (typeof raw?.url !== 'string' || typeof raw.name !== 'string') throw new Error('sharing');
   const { last } = raw;
-  return { url: raw.url, name: raw.name, ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}) };
+  return { url: raw.url, name: raw.name, ...(typeof raw.footage === 'string' ? { footage: raw.footage } : {}), ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}) };
 });
 /** Whether it is shared, told at once. @param {string} gitDir */
 export const isSharing = (gitDir) => existsSync(join(gitDir, SHARING));

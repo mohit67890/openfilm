@@ -8,15 +8,18 @@ import { useLanguage, useT } from '@/i18n';
 import { counted, historyApi, historyErrorText, listed, newsText, sentences, type Conflict, type SyncChoice } from '@/lib/project-history';
 import { formatBytes } from '@/lib/project-sources';
 import { usePart } from '@/studio/parts';
+import { FootageFolder } from './FootageFolder';
 import { GitHubSignIn } from './GitHubSignIn';
 import { SharedPeople } from './ProjectHistoryPeople';
 import { Ask } from './ProjectHistoryParts';
 import type { ProjectHistory } from './use-project-history';
 
-type Question = { kind: 'share'; url: string; bytes: number } | { kind: 'sign-in'; then: () => void } | { kind: 'people' }
+type Question = { kind: 'share'; url: string; bytes: number; footage: string } | { kind: 'sign-in'; then: () => void } | { kind: 'people' }
   | { kind: 'choose'; conflicts: Conflict[]; mine: string; theirs: string; back?: string } | { kind: 'back'; back: string; parts: string[] };
 type Action = { label: string; run: () => void };
-type Said = (notice: { text: string; action?: Action } | null) => void;
+type Said = (notice: { text: string; action?: Action; failed?: boolean } | null) => void;
+/** Troubles with the shared folder: where it is chosen is offered with them. */
+const OF_THE_FOLDER = new Set(['footage', 'footage-away', 'footage-apart', 'missing-media']);
 
 /**
  * `box`: what stands under the list of versions; `question`: what is asked over the window, one at a time (null: nothing).
@@ -50,7 +53,12 @@ export function useSharing({ projectId, projectName, history, unsaved, say, onEr
     setAsking(null);
     say(null);
     const result = await history.sync(how);
-    if (!result.ok) { if (result.code === 'signed-out') signIn(() => void sync(how, action)); return; }
+    if (!result.ok) {
+      if (result.code === 'signed-out') signIn(() => void sync(how, action));
+      /* it stays in the window until something else is done: the disk may have to be fetched first */
+      else say({ text: historyErrorText(t, result, formatBytes), failed: true, ...(OF_THE_FOLDER.has(result.code ?? '') ? { action: { label: t('versions.footagePick'), run: () => setAsking({ kind: 'people' }) } } : {}) });
+      return;
+    }
     const { body } = result;
     if ('conflicts' in body) {
       setKept({});
@@ -68,12 +76,12 @@ export function useSharing({ projectId, projectName, history, unsaved, say, onEr
     setBeginning(true);
     const result = await historyApi.shareAddress(projectId, projectName);
     setBeginning(false);
-    if (result.ok) setAsking({ kind: 'share', ...result.body });
+    if (result.ok) setAsking({ kind: 'share', footage: '', ...result.body });
     else if (result.code === 'signed-out') signIn(() => void begin());
     else onError(historyErrorText(t, result, formatBytes));
   };
-  const share = async (url: string) => {
-    if ((await history.share(url)).ok) await sync({}, { label: t('versions.inviteSomeone'), run: () => setAsking({ kind: 'people' }) });
+  const share = async (url: string, footage: string) => {
+    if ((await history.share({ url, footage })).ok) await sync({}, { label: t('versions.inviteSomeone'), run: () => setAsking({ kind: 'people' }) });
   };
 
   const send = (sharing?.send ?? 0) + (unsaved ? 1 : 0);
@@ -115,7 +123,9 @@ export function useSharing({ projectId, projectName, history, unsaved, say, onEr
     question = (
       <Ask key="share" title={t('versions.shareTitle')} body={t('versions.shareBody')} onCancel={leave}
         input={{ value: asking.url, onChange: (url) => setAsking({ ...asking, url }), placeholder: t('versions.shareAddress') }}
-        actions={[cancel, { label: t('versions.shareConfirm'), weight: 'primary', disabled: !!busy || !asking.url.trim(), onClick: () => void share(asking.url.trim()) }]}>
+        actions={[cancel, { label: t('versions.shareConfirm'), weight: 'primary', disabled: !!busy || !asking.url.trim() || !asking.footage, onClick: () => void share(asking.url.trim(), asking.footage) }]}>
+        <p className="mt-3.5 text-[12px] leading-relaxed text-[var(--text-muted)]">{t('versions.footageBody')}</p>
+        <FootageFolder value={asking.footage} disabled={!!busy} onChange={(footage) => setAsking({ ...asking, footage })} />
         <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--text)]">{t('versions.shareSize').replace('{size}', formatBytes(asking.bytes))}</p>
       </Ask>
     );
@@ -123,8 +133,8 @@ export function useSharing({ projectId, projectName, history, unsaved, say, onEr
     question = <GitHubSignIn onCancel={leave} onDone={() => { setAsking(null); asking.then(); }} />;
   } else if (asking?.kind === 'people' && sharing) {
     question = (
-      <SharedPeople projectId={projectId} url={sharing.url} busy={!!busy} onClose={leave} onSignIn={() => signIn(() => setAsking({ kind: 'people' }))}
-        onStop={() => { setAsking(null); void history.share(null).then((r) => { if (r.ok) say({ text: t('versions.shareStopped') }); }); }} />
+      <SharedPeople projectId={projectId} url={sharing.url} footage={sharing.footage ?? ''} busy={!!busy} onFootage={(footage) => void history.share({ footage })} onClose={leave} onSignIn={() => signIn(() => setAsking({ kind: 'people' }))}
+        onStop={() => { setAsking(null); void history.share({ url: null }).then((r) => { if (r.ok) say({ text: t('versions.shareStopped') }); }); }} />
     );
   } else if (asking?.kind === 'back') {
     question = (
