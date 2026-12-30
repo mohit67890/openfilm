@@ -386,7 +386,13 @@
     "proxiesHint": "预览时用较小的副本播放大素材。这台电脑上的所有草稿共用这个设置，导出始终用原素材。",
     "on": "已开启",
     "off": "未开启",
-    "color": "色彩空间"
+    "color": "色彩空间",
+    "socialTitle": "发布标题",
+    "socialTitleHint": "最多三个，发布影片时从中选择。YouTube 最多 100 个字符。",
+    "socialTitleAdd": "添加标题",
+    "socialText": "发布简介",
+    "socialTextHint": "发布影片时用的简介。标题和简介，你的智能体都能读写。",
+    "socialTextAdd": "添加简介"
   },
   "editorTools": {
     "allTracksHeight": "所有轨道的高度",

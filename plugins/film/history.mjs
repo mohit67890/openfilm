@@ -16,6 +16,7 @@ import { TOOL_DIR } from 'openfilm/plugin-server';
 import { mergeMarkers, parseMarkers } from './markers.mjs';
 import { COVERS, PARTS, TIMELINES } from './server/compound.mjs';
 import { compoundOuter } from './server/parts.mjs';
+import { SOCIAL_FILE } from './server/social.mjs';
 import { timelineName } from './server/timelines.mjs';
 
 /* what a page may draw with */
@@ -81,11 +82,11 @@ function filmsIn(root, under = '') {
   });
 }
 
-/** The film and every one inside it, with what each uses; what they are called, and each one's own state. @param {string} root */
+/** The film and every one inside it, with what each uses; what they are called, what it is posted with, and each one's own state. @param {string} root */
 async function keptOf(root) {
   const inner = filmsIn(root);
   const held = await filmClosure(folderView(root), inner.map((folder) => `${folder}/${FILM_FILE}`));
-  for (const path of [INDEX, ...inner.flatMap((folder) => STUDIO_STATE.map((state) => `${folder}/${state}`))]) {
+  for (const path of [INDEX, SOCIAL_FILE, ...inner.flatMap((folder) => STUDIO_STATE.map((state) => `${folder}/${state}`))]) {
     const size = statSync(join(root, path), { throwIfNoEntry: false });
     if (size?.isFile()) held.set(path, size.size);
   }
@@ -119,7 +120,7 @@ const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.filter((x) => t
  * of those, or it does not read. @param {string} path @param {string | null} base @param {string} ours @param {string} theirs
  */
 function joinState(path, base, ours, theirs) {
-  if (path !== INDEX && !STUDIO_STATE.includes(path) && !isInnerState(path)) return null;
+  if (path !== INDEX && path !== SOCIAL_FILE && !STUDIO_STATE.includes(path) && !isInnerState(path)) return null;
   try {
     const [b, o, t] = [base ?? 'null', ours, theirs].map((text) => JSON.parse(text));
     if (path.endsWith('/markers.json')) return `${JSON.stringify(mergeMarkers(parseMarkers(b), parseMarkers(o), parseMarkers(t)), null, 2)}\n`;
@@ -194,8 +195,8 @@ export const history = {
     return held(FILM_FILE);
   },
   restorable: [FILM_FILE],
-  /* kept with versions only since films are shared: a version from before says nothing of them */
-  unsaid: (path) => path === INDEX || isInnerState(path),
+  /* kept with versions only since films are shared, or since there are any (what it is posted with): a version from before says nothing of them */
+  unsaid: (path) => path === INDEX || path === SOCIAL_FILE || isInnerState(path),
   join: joinState,
   /* a file as a person knows it: the timeline it is of */
   part(path, read) {

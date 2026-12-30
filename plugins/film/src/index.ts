@@ -15,7 +15,7 @@
 import React from 'react';
 import { pluginApi, projectCalls } from 'openfilm/studio/base';
 import { addPluginWords, lookup, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'openfilm/studio';
-import type { Film as FilmOfApi, MotionBlur as FilmMotionBlur, Op as FilmOp, ProjectFilm, ProjectSettings as FilmProjectSettings } from './lib/records.ts';
+import type { Film as FilmOfApi, MotionBlur as FilmMotionBlur, Op as FilmOp, ProjectFilm, ProjectSettings as FilmProjectSettings, FilmSocial } from './lib/records.ts';
 import { VersionPreview } from './history/VersionPreview.tsx';
 import { CaptionsPane, type CaptionsActions, type CaptionsSource } from './library/CaptionsPane.tsx';
 import { CoversPane, type CoversActions, type CoversLine } from './library/CoversPane.tsx';
@@ -138,6 +138,10 @@ export const filmApi = {
   /** change some of them (null takes one away); answers them all as kept */
   patchSettings: (id: string, patch: { fps?: number | null; trackNames?: FilmProjectSettings['trackNames'] | null; trackHeights?: FilmProjectSettings['trackHeights'] | null; motionBlur?: FilmMotionBlur | null }) =>
     film().patch<{ settings: FilmProjectSettings }>(`${p(id)}/settings`, patch).then((r) => r.settings),
+  /** what the film is posted with (`.openfilm/social.json`), the whole project's, asked of it or of any of its timelines */
+  social: (id: string) => film().get<{ social: FilmSocial }>(`${p(id)}/social`).then((r) => r.social),
+  /** all its titles, or its description, written; answers both as kept */
+  patchSocial: (id: string, patch: Partial<FilmSocial>) => film().patch<{ social: FilmSocial }>(`${p(id)}/social`, patch).then((r) => r.social),
   /** the project's timelines (server/timelines.mjs), asked of it or of any of them: the main one first */
   timelines: (id: string) => film().get<{ timelines: FilmTimeline[] }>(`${p(id)}/timelines`).then((r) => r.timelines),
   /** a new timeline: blank (`from` null), or a copy of the one in folder `from` ('' the main one); the list, and the one made */

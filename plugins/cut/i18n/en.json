@@ -386,7 +386,13 @@
     "proxiesHint": "The preview plays smaller copies of heavy footage. The same for every project on this computer; exports always use the originals.",
     "on": "On",
     "off": "Off",
-    "color": "Color space"
+    "color": "Color space",
+    "socialTitle": "Social title",
+    "socialTitleHint": "Up to three, to choose from when you post the film. YouTube takes 100 characters.",
+    "socialTitleAdd": "Add a title",
+    "socialText": "Description",
+    "socialTextHint": "What you post the film with. Your agent can read and write the titles and the description.",
+    "socialTextAdd": "Add a description"
   },
   "editorTools": {
     "allTracksHeight": "Height of all tracks",

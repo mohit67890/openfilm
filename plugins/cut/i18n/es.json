@@ -386,7 +386,13 @@
     "proxiesHint": "La vista previa reproduce copias más pequeñas del material pesado. Es igual para todos los proyectos de este equipo; al exportar siempre se usan los originales.",
     "on": "Activados",
     "off": "Desactivados",
-    "color": "Espacio de color"
+    "color": "Espacio de color",
+    "socialTitle": "Título social",
+    "socialTitleHint": "Hasta tres, para elegir al publicar el vídeo. YouTube admite 100 caracteres.",
+    "socialTitleAdd": "Añadir un título",
+    "socialText": "Descripción",
+    "socialTextHint": "El texto con el que publicas el vídeo. Tu agente puede leer y escribir los títulos y la descripción.",
+    "socialTextAdd": "Añadir una descripción"
   },
   "editorTools": {
     "allTracksHeight": "Altura de todas las pistas",

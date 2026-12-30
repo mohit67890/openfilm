@@ -35,6 +35,8 @@ export type ProjectFilm = ProjectRead & {
 /** A project's editor settings (plugins/film/server/project-settings.mjs). */
 export type MotionBlur = { enabled: boolean; samples: number; shutter: number };
 export type ProjectSettings = { fps?: number; trackNames?: { name: string; index: number; clips: string[] }[]; trackHeights?: { height: number; index: number; clips: string[] }[]; motionBlur?: MotionBlur };
+/** What the film is posted with: up to three titles to choose from, and a description (plugins/film/server/social.mjs). */
+export type FilmSocial = { titles: string[]; description: string };
 export type Op =
   | { op: 'set'; clip: string; field: string; value?: unknown }
   | { op: 'move'; clip: string; at: number; track?: number; newTrack?: number; newTrackAttrs?: Track['attrs'] }

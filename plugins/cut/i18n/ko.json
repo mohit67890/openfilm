@@ -386,7 +386,13 @@
     "proxiesHint": "미리보기에서 무거운 소재의 작은 사본을 재생합니다. 이 컴퓨터의 모든 프로젝트에 똑같이 적용되며, 내보내기에는 항상 원본을 씁니다.",
     "on": "켜짐",
     "off": "꺼짐",
-    "color": "색 공간"
+    "color": "색 공간",
+    "socialTitle": "게시 제목",
+    "socialTitleHint": "최대 3개까지 적어 두고 올릴 때 고르세요. YouTube는 100자까지예요.",
+    "socialTitleAdd": "제목 추가",
+    "socialText": "설명",
+    "socialTextHint": "영상을 올릴 때 쓰는 설명이에요. 제목과 설명은 에이전트도 읽고 쓸 수 있어요.",
+    "socialTextAdd": "설명 추가"
   },
   "editorTools": {
     "allTracksHeight": "모든 트랙의 높이",
