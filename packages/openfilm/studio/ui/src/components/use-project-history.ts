@@ -111,11 +111,14 @@ export function useProjectHistory(projectId: string, {
   }, [projectId]);
 
   const lookSharing = React.useCallback(async () => {
+    const before = asked.current;
     const result = await historyApi.sharing(projectId, true);
     if (shownProject.current !== projectId) return;
     setSharingTrouble(result.ok ? null : result);
-    /* read again, in turn: GitHub may have taken long, and what was done here meanwhile is not in its answer */
-    if (result.ok) await refresh();
+    if (!result.ok) return;
+    /* GitHub may take long: what was done here meanwhile is not in its answer, so that is read again */
+    if (before === asked.current) setSharing(result.body.sharing);
+    else await refresh();
   }, [projectId, refresh]);
 
   React.useEffect(() => {
