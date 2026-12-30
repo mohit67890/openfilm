@@ -389,9 +389,9 @@ function freeName(/** @type {string} */ root, /** @type {string} */ name) {
  * The fetches running in Studio, each a job the editor asks after (`get`) until it is done or failed. A finished job
  * is kept a while, then forgotten. `open` makes the fetched folder a project; `shared`: a film
  * people share, opened as one (null: it is not).
- * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, shared?: (url: string, name: string, onProgress: (p: Partial<FetchProgress>) => void) => Promise<{ id: string } | null>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
+ * @param {{ library: () => string, open: (folder: string) => Promise<{ id: string }>, shared?: (url: string, name: string, onProgress: (p: Partial<FetchProgress>) => void) => Promise<{ id: string } | null>, signedIn?: () => Promise<boolean>, preview?: (folder: string, check: (base: string) => Promise<void>) => Promise<void>, maxBytes?: number, timeoutMs?: number }} options
  */
-export function createFetches({ library, open, shared, preview, maxBytes, timeoutMs }) {
+export function createFetches({ library, open, shared, signedIn, preview, maxBytes, timeoutMs }) {
   /**
    * @typedef {{ id: string, url: string, label: string, state: 'running' | 'done' | 'failed', phase: FetchProgress['phase'],
    *   percent: number | null, bytes: number, total: number | null, error?: string, code?: string, videoOnly?: boolean, project?: { id: string } }} FetchJob
@@ -425,6 +425,11 @@ export function createFetches({ library, open, shared, preview, maxBytes, timeou
       void fetched
         .then((got) => (typeof got === 'string' ? open(got) : got))
         .then((project) => { Object.assign(job, { state: 'done', project }); if (hosted) remixed(hosted).catch(() => {}); })
+        .catch(async (e) => {
+          /* a film of GitHub's that is not to be seen, and nobody signed in there: that may be all it is */
+          if (e instanceof FetchError && e.code === 'access' && source?.host === 'github' && signedIn && !(await signedIn())) throw new FetchError('Sign in to GitHub to open a private film.', 401, 'signed-out');
+          throw e;
+        })
         .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? (hosted && ['network', 'access'].includes(e.code) ? `community-${e.code}` : e.code) : 'failed' }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };

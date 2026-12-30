@@ -37,7 +37,7 @@ type SettingsPart = React.ComponentType & {
 
 /** What each place takes. */
 export interface Parts {
-  'history.preview': React.ComponentType<{ projectId: string; commit: string | null }>;
+  'history.preview': React.ComponentType<{ projectId: string; commit: string | null; /** one timeline of it, by its folder */ part?: string }>;
   'settings': SettingsPart;
   'settings.developer': SettingsPart;
   'drawer.captions': React.ComponentType<{ actions: unknown; source: string }>;

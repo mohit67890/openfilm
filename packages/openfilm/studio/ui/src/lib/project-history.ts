@@ -62,12 +62,16 @@ export interface Version {
   shared: boolean;
 }
 /** Where a film is shared, and how many versions are to go there and to come from it; `undo`: the last sync can be taken back. */
-export interface Sharing { url: string; send: number; get: number; undo: boolean }
-/** A timeline, or a file, two people changed (history-sync.mjs): `by`, who else; `gone`, the side that deleted it. */
-export interface Conflict { key: string; name: string; by: string; files: Array<{ path: string; mine: string | null; theirs: string | null }>; gone?: 'mine' | 'theirs' }
+/** `from`: whose the versions to come are. */
+export interface Sharing { url: string; send: number; get: number; from: string[]; undo: boolean }
+/** Someone who can open the shared film; `waiting`: invited, not there yet. */
+export interface Person { login: string; me?: boolean; waiting?: boolean }
+export interface People { people: Person[]; owner: boolean }
+/** A timeline, or a file, two people changed (history-sync.mjs): `by`, who else; `gone`, the side that deleted it; `folder`, a timeline's, where a version of it can be watched. */
+export interface Conflict { key: string; name: string; by: string; files: Array<{ path: string; mine: string | null; theirs: string | null }>; gone?: 'mine' | 'theirs'; folder?: string }
 export type SyncChoice = Conflict['files'][number] & { keep: 'mine' | 'theirs' };
 /** What came of a sync: done, or what has to be asked first. */
-export type Synced = { sent: number; got: number; before: string | null } | { conflicts: Conflict[] } | { back: string; parts: string[] };
+export type Synced = { sent: number; got: number; before: string | null } | { conflicts: Conflict[]; mine: string; theirs: string } | { back: string; parts: string[] };
 export interface HistoryState {
   status: HistoryStatus;
   versions: Version[];
@@ -75,6 +79,8 @@ export interface HistoryState {
   deletedCount: number;
   /** versions are to be saved on their own and cannot be at the moment: why (a code; '': none of its own); null: they can */
   autoFailed: string | null;
+  /** what the versions are of: one timeline of the film (`part`, its name) or, null, all of it; `main`, what the film's own is called; null: a project with no film */
+  scope: { part: string | null; main: string; parts: number } | null;
 }
 /** The room the versions take: all of them, the deleted ones; for how long a deleted one is kept (null: until the person empties them), and until when each. */
 export interface HistorySize { bytes: number; deleted: number; keepDays: number | null; until: Record<string, number> }
@@ -99,7 +105,7 @@ const changeList = (raw: unknown): Change[] => (Array.isArray(raw) ? raw : []).f
 
 /** The server's answer, checked: anything unreadable is dropped rather than drawn as an empty row. */
 export function normalizeHistory(raw: unknown): HistoryState | null {
-  const body = raw as { status?: Record<string, unknown>; versions?: unknown; more?: unknown; deletedCount?: unknown; autoFailed?: unknown } | null;
+  const body = raw as { status?: Record<string, unknown>; versions?: unknown; more?: unknown; deletedCount?: unknown; autoFailed?: unknown; scope?: Record<string, unknown> | null } | null;
   const s = body?.status;
   if (!s || typeof s !== 'object' || !Array.isArray(body.versions)) return null;
   const c = s.changes as Record<string, unknown> | null | undefined;
@@ -126,6 +132,7 @@ export function normalizeHistory(raw: unknown): HistoryState | null {
     more: body.more === true,
     deletedCount: Math.max(0, num(body.deletedCount)),
     autoFailed: typeof body.autoFailed === 'string' ? body.autoFailed : null,
+    scope: body.scope ? { part: typeof body.scope.part === 'string' ? body.scope.part : null, main: text(body.scope.main), parts: num(body.scope.parts) } : null,
   };
 }
 
@@ -147,7 +154,7 @@ export function versionLabel(v: Version, all: readonly Version[]): { key: string
     case 'agent': return { key: 'versions.kindAgent' };
     case 'before-restore': return { key: 'versions.kindBeforeRestore' };
     case 'upgrade': return { key: 'versions.kindUpgrade' };
-    case 'sync': return { key: 'versions.kindSync' };
+    case 'sync': return v.by ? { key: 'versions.kindSyncBy', name: v.by } : { key: 'versions.kindSync' };
     case 'joined': return { key: 'versions.kindJoined' };
     default: return { key: 'versions.kindSaved' };
   }
@@ -179,6 +186,15 @@ export function notSent(versions: readonly Version[], head: string | null): Set<
   }
   return out;
 }
+
+/**
+ * The versions worth a line: the ones that only put two people's work together say nothing the two do not, but for the one
+ * in use, and any the person named.
+ */
+export const worthALine = (v: Version, head: string | null) => v.kind !== 'joined' || v.commit === head || !!v.name;
+
+/** Studio's own files of a film (markers, what its timelines are called, settings): told as one thing, never by their names. */
+export const isStudioFile = (path: string) => /(^|\/)\.openfilm\//.test(path);
 
 /** Filters affect the list only; the selected preview and the current editing entry remain independent. */
 export function filterHistoryVersions(versions: readonly Version[], {
@@ -230,6 +246,10 @@ const CLOSE = new Set(['zh-CN', 'ja']);
 export const listed = (language: string, parts: readonly string[]) => parts.join(language === 'zh-CN' ? '，' : language === 'ja' ? '、' : ', ');
 export const sentences = (language: string, parts: ReadonlyArray<string | null | undefined | false>) => parts.filter(Boolean).join(CLOSE.has(language) ? '' : ' ');
 
+/** What waits at the shared film, in words: whose, and how many versions; '': nothing. */
+export const newsText = (t: (key: string) => string, language: string, sharing: Sharing | null | undefined) =>
+  (sharing?.get ? counted(t('versions.news'), sharing.get).replace('{names}', () => listed(language, sharing.from ?? []) || t('versions.someone')) : '');
+
 /** How many days a deleted version can still be recovered: 0 on its last, null when no day was set. */
 export function daysLeft(until: number | undefined, now = Date.now()): number | null {
   return until === undefined ? null : Math.max(0, Math.floor((until - now) / 86_400_000));
@@ -270,7 +290,8 @@ export interface Failed { path: string; why?: 'linked'; error: string }
 export interface Restored { missing?: string[]; failed?: Failed[]; kept?: Kept[]; before?: string | null }
 
 export const historyApi = {
-  preview: (id: string, commit: string) => call<VersionPreview>(id, `/versions/${encodeURIComponent(commit)}/preview`),
+  /** `part`: one timeline of it, by its folder. */
+  preview: (id: string, commit: string, part = '') => call<VersionPreview>(id, `/versions/${encodeURIComponent(commit)}/preview${part ? `?part=${encodeURIComponent(part)}` : ''}`),
   /** The history; null with `error`, the sentence for why not. */
   load: async (id: string, limit = 50, deleted = false): Promise<{ state: HistoryState | null; error: string | null }> => {
     const r = await call(id, `?limit=${limit}${deleted ? '&deleted=1' : ''}`);
@@ -301,11 +322,15 @@ export const historyApi = {
   empty: (id: string) => call<{ versions: number; bytes: number }>(id, '/empty', 'POST', {}),
   /** Where the film is shared; `look`: how it stands there now, not when it was last looked at. */
   sharing: (id: string, look = false) => call<{ sharing: Sharing | null }>(id, `/sharing${look ? '?look=1' : ''}`),
-  /** The address a film of this name would be shared at. */
-  shareAddress: (id: string, name: string) => call<{ url: string }>(id, `/sharing?suggest=${encodeURIComponent(name)}`),
+  /** The address a film of this name would be shared at, and about how much that sends. */
+  shareAddress: (id: string, name: string) => call<{ url: string; bytes: number }>(id, `/sharing?suggest=${encodeURIComponent(name)}`),
   /** null: shared no more. */
   share: (id: string, url: string | null) => call<{ sharing: Sharing | null }>(id, '/sharing', 'POST', { url }),
   sync: (id: string, how: { choices?: SyncChoice[]; back?: string }) => call<Synced>(id, '/sync', 'POST', how),
+  people: (id: string) => call<People>(id, '/people'),
+  /** Who a name on GitHub is, before they are let in. */
+  findPerson: (id: string, name: string) => call<{ found: { login: string; name: string } }>(id, `/people?find=${encodeURIComponent(name)}`),
+  changePeople: (id: string, change: { add: string } | { remove: string }) => call<People>(id, '/people', 'POST', change),
   undoSync: (id: string) => call<Restored>(id, '/sync/undo', 'POST', {}),
 };
 
@@ -329,6 +354,7 @@ const ERRORS: Record<string, string> = {
   offline: 'errorOffline',
   'signed-out': 'errorSignedOut',
   access: 'errorAccess',
+  person: 'errorPerson',
   address: 'errorAddress',
   public: 'errorPublic',
   gone: 'errorApart',

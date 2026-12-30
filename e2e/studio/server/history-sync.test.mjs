@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import './own-temp.mjs';
 import { checkoutVersion, log, saveVersion, status } from '../../../packages/openfilm/studio/server/history.mjs';
-import { isShared, openShared, placeOf, shareAt, sharingStatus, sync, undoSync } from '../../../packages/openfilm/studio/server/history-sync.mjs';
+import { isShared, openShared, placeOf, shareAt, sharingStatus, sizeToSend, sync, undoSync } from '../../../packages/openfilm/studio/server/history-sync.mjs';
 import { disk } from '../../../packages/openfilm/studio/server/history-store.mjs';
 import { historyHooks } from '../../../packages/openfilm/studio/server/plugin-hooks.mjs';
 import { editProjectFilm, settleProjectFilm } from '../../../plugins/film/server/film.mjs';
@@ -75,7 +75,7 @@ test('two people in two timelines at once: both keep both, whoever syncs first',
   put(bo, 'assets/new.mp4', 'Bo brought this');
   swap(bo, TAB, '../../assets/tab.mp4', '../../assets/new.mp4');
   await sync(ana);
-  assert.equal((await sharingStatus(bo, { look: true })).get, 1);
+  assert.deepEqual(await sharingStatus(bo, { look: true }).then(({ get, from }) => [get, from]), [1, ['Ana']]);
   assert.equal((await sync(bo)).got, 1);
   assert.equal((await sync(ana)).got, 1);
   assert.deepEqual([at(ana, 'film.html', 'two'), at(ana, TAB, 'b')], [12, 14]);
@@ -95,6 +95,8 @@ test('one timeline changed by both is asked about with nothing touched, never jo
   const asked = await sync(bo);
   assert.deepEqual(asked.conflicts.map(({ key, name, by, files: f }) => [key, name, by, f.map((x) => x.path)]), [['', 'Whole', 'Ana', ['film.html']]]);
   assert.deepEqual(files(bo), was, 'the folder is as it was');
+  assert.deepEqual([asked.mine, asked.theirs].map((v) => /volume="0.5"/.test(git(bo, 'show', `${v}:film.html`))), [false, true], 'each can be watched before one is kept');
+  assert.equal(asked.conflicts[0].folder, '');
   await sync(bo, { choices: asked.conflicts[0].files.map((f) => ({ ...f, keep: 'theirs' })) });
   assert.deepEqual([at(bo, 'film.html', 'two'), /volume="0.5"/.test(read(bo, 'film.html'))], [10, true]);
   const kept = (await log(bo)).versions.filter((v) => v.by === 'Bo');

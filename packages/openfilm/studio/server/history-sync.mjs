@@ -28,7 +28,9 @@ import { readSharing, writeSharing } from './history-records.mjs';
 import { acting, asItIs, historyDir, reading } from './history-open.mjs';
 import { bringBack } from './history-restore.mjs';
 import { SHARED, commitFolder, folderNow, headOf, keptFirst, kindOf, lostNow, messageOf } from './history.mjs';
-import { folderShelf, githubShelf, githubToken, loginOf, offline, readyRepo, refused } from './history-shelf.mjs';
+import { githubToken } from './github-account.mjs';
+import { versionFiles } from './history-files.mjs';
+import { folderShelf, githubShelf, loginOf, offline, peopleOf, readyRepo, refused } from './history-shelf.mjs';
 import { HistoryError, disk, isFull, noRoom, readTree, readVersion, textOf, writeTree } from './history-store.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 
@@ -36,11 +38,13 @@ import { historyHooks } from './plugin-hooks.mjs';
 /** @typedef {import('./history-shelf.mjs').Media} Media @typedef {import('./history-store.mjs').Progress} Progress */
 /**
  * @typedef {{ path: string, mine: string | null, theirs: string | null }} Clash   a file both changed: what each has of it (null: it is gone)
- * @typedef {{ key: string, name: string, by: string, files: Clash[], gone?: 'mine' | 'theirs' }} Conflict   a timeline, or a
- *   file, both changed; `by`: who changed the shared one; `gone`: the side that deleted it
+ * @typedef {{ key: string, name: string, by: string, files: Clash[], gone?: 'mine' | 'theirs', folder?: string }} Conflict   a
+ *   timeline, or a file, both changed; `by`: who changed the shared one; `gone`: the side that deleted it; `folder`: where a
+ *   timeline is ('': the project's own), so a version can be shown there
  * @typedef {Clash & { keep: 'mine' | 'theirs' }} Choice
- * @typedef {{ sent: number, got: number, before: string | null } | { conflicts: Conflict[] } | { back: string, parts: string[] }} Synced
+ * @typedef {{ sent: number, got: number, before: string | null } | Clashed | { back: string, parts: string[] }} Synced
  *   `sent`, `got`: how many versions; `before`: the version to go back to for the film as it was, when it changed
+ * @typedef {{ conflicts: Conflict[], mine: string, theirs: string }} Clashed   what to ask, and the two versions it is about
  */
 
 /** The shared film's branch: a repository's other branches are nothing of ours. */
@@ -281,10 +285,11 @@ async function partsOf(repo, paths, version) {
   /** @type {Map<string, string | null>} */
   const texts = new Map();
   for (const path of version.keys()) if (path.startsWith('.openfilm/') && path.endsWith('.json')) texts.set(path, await textOf(repo, path, /** @type {any} */ (version.get(path))));
-  /** @type {Map<string, { key: string, name: string, files: string[] }>} */
+  /** @type {Map<string, { key: string, name: string, files: string[], folder?: string }>} */
   const out = new Map();
   for (const path of paths) {
-    const part = hooks.map((h) => h.part?.(path, (at) => texts.get(at) ?? null)).find((p) => p) ?? { key: path, name: path };
+    const ours = hooks.map((h) => h.part?.(path, (at) => texts.get(at) ?? null)).find((p) => p);
+    const part = ours ? { ...ours, folder: ours.key } : { key: path, name: path };
     const known = out.get(part.key);
     if (known) known.files.push(path); else out.set(part.key, { ...part, files: [path] });
   }
@@ -304,7 +309,7 @@ async function changedBy(repo, theirs, known, files) {
  * Their work taken into the folder: → `ours` as it is then, what there is to ask, or `again`: the folder changed
  * meanwhile. Nothing of the folder is touched unless all of it can be.
  * @param {string} root @param {{ ours: string | null, theirs: string | null, choices: Choice[], back?: string, replacing?: () => void }} o @param {Progress} [onProgress]
- * @returns {Promise<{ ours: string, got: number, before: string | null } | { again: true } | { conflicts: Conflict[] } | { back: string, parts: string[] }>}
+ * @returns {Promise<{ ours: string, got: number, before: string | null } | { again: true } | Clashed | { back: string, parts: string[] }>}
  */
 const takeIn = (root, { ours, theirs, choices, back, replacing }, onProgress) => acting(root, async (repo, progress) => {
   const { store } = repo;
@@ -329,9 +334,9 @@ const takeIn = (root, { ours, theirs, choices, back, replacing }, onProgress) =>
     const { joined, clashes } = await join3(repo, { ...sides, choices });
     if (clashes.length) {
       const parts = await partsOf(repo, clashes.map((c) => c.path), sides.ours);
-      return { conflicts: await Promise.all(parts.map(async ({ key, name, files }) => {
+      return { mine: ours, theirs, conflicts: await Promise.all(parts.map(async ({ key, name, files, folder }) => {
         const its = clashes.filter((c) => files.includes(c.path));
-        return { key, name, by: await changedBy(repo, theirs, base, files), files: its,
+        return { key, name, by: await changedBy(repo, theirs, base, files), files: its, ...(folder === undefined ? {} : { folder }),
           ...(its.every((c) => c.mine === null) ? { gone: /** @type {const} */ ('mine') } : its.every((c) => c.theirs === null) ? { gone: /** @type {const} */ ('theirs') } : {}) };
       })) };
     }
@@ -457,19 +462,52 @@ export async function shareAt(root, { url, name }) {
 
 /**
  * How this film and the shared one stand: versions to send and to get (`look`: asked there now, else as last seen), and
- * whether the last sync can be taken back; null: not shared.
+ * whether the last sync can be taken back; null: not shared. `from`: whose the versions to get are.
  * @param {string} root @param {{ look?: boolean, place?: (url: string) => Promise<Place> }} [o]
- * @returns {Promise<{ url: string, name: string, send: number, get: number, undo: boolean } | null>}
+ * @returns {Promise<{ url: string, name: string, send: number, get: number, from: string[], undo: boolean } | null>}
  */
 export async function sharingStatus(root, { look = false, place = placeOf } = {}) {
   const sharing = existsSync(historyDir(root)) ? await readSharing(historyDir(root)) : null;
   if (!sharing) return null;
-  if (look && !syncing.has(root)) await fetchTheirs(root, await place(sharing.url));
+  if (look && !syncing.has(root)) {
+    /* every page of the film asks: those that ask at once share an answer */
+    const asked = looking.get(root) ?? place(sharing.url).then((there) => fetchTheirs(root, there)).finally(() => looking.delete(root));
+    looking.set(root, asked);
+    await asked;
+  }
   return reading(root, async (repo) => {
     const { commit: head } = await headOf(repo), theirs = await repo.store.ref(INCOMING), shared = await repo.store.ref(SHARED);
-    const count = async (/** @type {string | null} */ tip, /** @type {string | null} */ known) => (await newIn(repo, tip, known)).filter((c) => kindOf(c).kind !== 'joined').length;
-    return { url: sharing.url, name: sharing.name, send: await count(head, shared), get: await count(theirs, shared), undo: Boolean(sharing.last && sharing.last.to === head) };
+    const work = async (/** @type {string | null} */ tip, /** @type {string | null} */ known) => (await newIn(repo, tip, known)).filter((c) => kindOf(c).kind !== 'joined');
+    const come = await work(theirs, shared);
+    return {
+      url: sharing.url, name: sharing.name, send: (await work(head, shared)).length, get: come.length,
+      from: [...new Set(come.map((c) => c.by).filter((by) => by))], undo: Boolean(sharing.last && sharing.last.to === head),
+    };
   });
+}
+
+/** @type {Map<string, Promise<unknown>>} the projects whose shared film is being looked at */
+const looking = new Map();
+
+/** Who can open the shared film, one more let in or taken out first (history-shelf.mjs peopleOf). @param {string} root @param {{ find?: string, add?: string, remove?: string }} [o] */
+export async function filmPeople(root, o = {}) {
+  const repo = githubRepo((await sharingOf(root)).url);
+  if (!repo) return { people: [], owner: false };
+  const token = await githubToken();
+  if (!token) throw signedOut();
+  return peopleOf({ repo, token, ...o });
+}
+
+/** About how much sharing the film sends, in bytes: what a version of it holds now, and media only older versions name. @param {string} root */
+export async function sizeToSend(root) {
+  const holds = await versionFiles(root);
+  let bytes = [...holds.values()].reduce((sum, size) => sum + size, 0);
+  if (!existsSync(historyDir(root))) return bytes;
+  await reading(root, async (repo) => {
+    const { commit: head } = await headOf(repo);
+    for (const { path, size } of (await mediaIn(repo, await newIn(repo, head, null))).values()) if (holds.get(path) !== size) bytes += size;
+  });
+  return bytes;
 }
 
 /** Whether a film is shared at `url`; any trouble in finding out is a no. @param {string} url */

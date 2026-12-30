@@ -25,6 +25,9 @@
  *                                            what is there now; null when it cannot, and the lines are merged then
  *   whole(root)           → string | null    the folder of the whole film `root` is a timeline of: one that is shared has
  *                                            one history, whichever of them is shown
+ *   scope(root)           → { part, main, parts } | null   what a history at `root` is of, as a person knows it: one
+ *                                            timeline of a film (`part`: its name; null: the whole film), what the film's
+ *                                            own is called ('': no name), how many it has
  *   unsaid(path)          → boolean          a file kept with versions only since some edition: going back to one from
  *                                            before leaves it as it is
  *   join(path, base, ours, theirs) → string | null   its own state, changed by two people at once: both (history-sync.mjs)
@@ -129,6 +132,7 @@ import { madeByPrograms, noteFromPrograms, noteSaidByPrograms, programHistoryHoo
  *   replaced?: (root: string, paths: readonly string[] | null) => void,
  *   preview?: (root: string) => Promise<Record<string, unknown>>,
  *   whole?: (root: string) => string | null,
+ *   scope?: (root: string) => { part: string | null, main: string, parts: number } | null,
  *   unsaid?: (path: string) => boolean,
  *   join?: (path: string, base: string | null, ours: string, theirs: string) => string | null,
  *   part?: (path: string, read: (path: string) => string | null) => { key: string, name: string } | null,

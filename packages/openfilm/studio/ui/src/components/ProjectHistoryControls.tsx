@@ -36,10 +36,12 @@ import {
   historyApi,
   historyVersionType,
   isAutomatic,
+  isStudioFile,
   listed,
   notSent,
   sentences,
   versionLabel,
+  worthALine,
   type Change,
   type HistoryProgress,
   type HistorySize,
@@ -69,7 +71,7 @@ type Notice = { text: string; action?: { label: string; run: () => void } };
 /** Bytes less than this are not worth a line. */
 const WORTH_SAYING = 1024 * 1024;
 
-function progressText(progress: HistoryProgress, t: Translate): string {
+export function progressText(progress: HistoryProgress, t: Translate): string {
   const key = {
     scan: 'versions.progressScan',
     store: 'versions.progressStore',
@@ -84,25 +86,32 @@ function progressText(progress: HistoryProgress, t: Translate): string {
 
 export function ProjectHistoryButton({
   open,
+  news = '',
   onClick,
   className,
 }: {
   open: boolean;
+  /** What waits there, said on the button, with a dot; '': nothing. */
+  news?: string;
   onClick: () => void;
   className?: string;
 }) {
   const t = useT();
+  const said = news ? `${t('projectMenu.history')} · ${news}` : t('projectMenu.history');
   return (
-    <Tooltip label={t('projectMenu.history')} side="bottom">
+    <Tooltip label={said} side="bottom">
       <button
         type="button"
         onClick={onClick}
-        aria-label={t('projectMenu.history')}
+        aria-label={said}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={className}
       >
-        <History size={16} />
+        <span className="relative">
+          <History size={16} />
+          {news ? <span aria-hidden data-history-news="" className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[var(--accent)]" /> : null}
+        </span>
       </button>
     </Tooltip>
   );
@@ -214,7 +223,7 @@ export function ProjectHistoryControls({
 
   const typeLabel = (v: Version) =>
     t(`versions.type${historyVersionType(v)[0].toUpperCase()}${historyVersionType(v).slice(1)}`);
-  const versions = filterHistoryVersions(all, {
+  const versions = filterHistoryVersions(deletedView ? all : all.filter((v) => worthALine(v, status?.head ?? null)), {
     types: shownTypes,
     namedOnly,
     search,
@@ -413,18 +422,18 @@ export function ProjectHistoryControls({
       action: before && before !== to && !undoing ? { label: t('versions.undo'), run: () => void goBack(before, { undoing: true }) } : undefined,
     });
   };
-  /** One file alone, as a version has it; `undoing`: as it was before that, gone when it was not there. */
-  const fileBack = async (from: string, path: string, undoing = false) => {
+  /** Some files alone, as a version has them (`called`: what they are together); `undoing`: as they were before that, gone when they were not there. */
+  const filesBack = async (from: string, paths: string[], called: string, undoing = false) => {
     setNotice(null);
     const was = status?.head ?? null;
-    const result = await history.files(from, [path], undoing);
+    const result = await history.files(from, paths, undoing);
     if (!result.ok) return;
     const { body } = result;
     const done = !body.missing?.length && !body.failed?.length && !body.kept?.length;
     const before = body.before ?? was;
     setNotice({
-      text: restoredWords(done ? (undoing ? t('versions.undone') : about('versions.fileRestored', [path])) : null, body),
-      action: done && before && !undoing ? { label: t('versions.undo'), run: () => void fileBack(before, path, true) } : undefined,
+      text: restoredWords(done ? (undoing ? t('versions.undone') : about('versions.fileRestored', [called])) : null, body),
+      action: done && before && !undoing ? { label: t('versions.undo'), run: () => void filesBack(before, paths, called, true) } : undefined,
     });
   };
   const restore = async (v: Version) => {
@@ -481,7 +490,7 @@ export function ProjectHistoryControls({
   /** What each question says, and its last, main choice. */
   const asking = (d: Dialog): { title: string; body: string; main: string; danger?: boolean } => {
     switch (d.kind) {
-      case 'save': return { title: t('versions.saveTitle'), body: t('versions.saveBody'), main: t('versions.saveVersion') };
+      case 'save': return { title: t('versions.saveTitle'), body: sentences(language, [t('versions.saveBody'), history.sharing && t('versions.saveShared')]), main: t('versions.saveVersion') };
       case 'name': return { title: t('versions.renameTitle'), body: t('versions.saveBody'), main: t('versions.renameConfirm') };
       case 'copy': return { title: t('versions.copyTitle').replace('{name}', () => called(d.version)), body: t('versions.copyBody'), main: t('versions.copyConfirm') };
       case 'discard': return { title: t('versions.discardTitle'), body: t('versions.discardBody'), main: t('versions.discardConfirm') };
@@ -509,10 +518,18 @@ export function ProjectHistoryControls({
   };
   const ask = dialog ? asking(dialog) : null;
   /* a file as the version shown has it; among the current edits, as the version in use has it (a new one it has not) */
-  const fileBackOf = (f: Change) => {
-    const from = working ? (f.change === 'added' ? null : status?.head) : commit;
-    return from ? { label: t(working ? 'versions.revertFile' : 'versions.restoreFile'), disabled: !!busy, run: () => void fileBack(from, f.path) } : undefined;
+  const fileBackOf = (files: Change[], called = files[0].path) => {
+    const from = working ? status?.head : commit;
+    const there = files.filter((f) => !working || f.change !== 'added').map((f) => f.path);
+    return from && there.length ? { label: t(working ? 'versions.revertFile' : 'versions.restoreFile'), disabled: !!busy, run: () => void filesBack(from, there, called) } : undefined;
   };
+  /* Studio's own files of the film are one line, last: nobody knows them by their names */
+  const ownFiles = currentFiles?.filter((f) => isStudioFile(f.path)) ?? [];
+  /* what a version saved here is of: all of the film, or the one timeline shown; a film of one timeline needs no word */
+  const { scope } = state ?? { scope: null };
+  const scopeSaid = !scope || scope.parts < 2 ? ''
+    : scope.part === null ? t('versions.scopeWhole').replace('{n}', String(scope.parts))
+      : t('versions.scopePart').replace('{name}', () => scope.part ?? '').replace('{main}', () => scope.main || t('versions.mainTimeline'));
   const unsent = history.sharing ? notSent(all, status?.head ?? null) : null;
   let previousDay = '';
   return (
@@ -538,7 +555,7 @@ export function ProjectHistoryControls({
             }}
           >
             <aside className={LARGE_DIALOG_SIDE}>
-              <div className="flex shrink-0 items-center gap-2 px-5 pb-4 pt-5">
+              <div className={`flex shrink-0 items-center gap-2 px-5 pt-5 ${scopeSaid ? 'pb-0.5' : 'pb-4'}`}>
                 <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{t('versions.title')}</h2>
                 <button type="button" disabled={!!busy || !state} aria-label={t(selecting ? 'versions.cancelSelection' : 'versions.selectVersions')} aria-pressed={selecting}
                   onClick={() => { setSelecting(!selecting); setChecked(new Set()); }}
@@ -546,6 +563,7 @@ export function ProjectHistoryControls({
                   <ListChecks size={14} /><span className="hidden sm:inline">{t(selecting ? 'versions.cancelSelection' : 'versions.selectVersions')}</span>
                 </button>
               </div>
+              {scopeSaid ? <p className="shrink-0 px-5 pb-3.5 text-[11px] leading-relaxed text-[var(--text-muted)]">{scopeSaid}</p> : null}
               <div className="mx-3 mb-3 grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-[var(--bg-field)] p-1">
                 <button type="button" disabled={!!busy} aria-pressed={!deletedView} onClick={() => switchView(false)} className={`rounded-md px-2 py-1.5 text-[11px] ${!deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.savedVersions')}</button>
                 <button type="button" disabled={!!busy} aria-pressed={deletedView} onClick={() => switchView(true)} className={`rounded-md px-2 py-1.5 text-[11px] ${deletedView ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}>{t('versions.deletedVersions')} {state?.deletedCount ? `(${state.deletedCount})` : ''}</button>
@@ -708,7 +726,7 @@ export function ProjectHistoryControls({
                         name={label(v)}
                         time={v.at > 0 ? dates.clock.format(v.at) : ''}
                         said={left !== null ? (left ? counting('versions.daysLeft', left) : t('versions.lastDay')) : changed(v.told?.summary, v.told?.files ?? 0)}
-                        by={v.by}
+                        by={v.name || (v.kind !== 'sync' && v.kind !== 'joined') ? v.by : ''}
                         badges={[inUse && t('versions.inUse'), !deletedView && unsent?.has(v.commit) && t('versions.notSent')].filter((x): x is string => !!x)}
                         small={isAutomatic(v)}
                         chosen={selectedVersion?.commit === v.commit}
@@ -860,7 +878,8 @@ export function ProjectHistoryControls({
                 >
                   {VersionPreview ? (
                     <VersionPreview
-                      key={`${projectId}:${commit ?? 'working'}`}
+                      /* a sync, or a version put back, makes the current edits another film: read again */
+                      key={`${projectId}:${commit ?? `working ${status?.head}`}`}
                       projectId={projectId}
                       commit={commit}
                     />
@@ -877,7 +896,7 @@ export function ProjectHistoryControls({
                         >
                           <ChevronRight size={13} className={`shrink-0 transition-transform ${filesExpanded ? 'rotate-90' : ''}`} />
                           {t('versions.fileChanges')}
-                          <span className="rounded bg-[var(--bg-field)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--text-faint)]">{currentCount}</span>
+                          <span className="rounded bg-[var(--bg-field)] px-1.5 py-0.5 text-[10px] tabular-nums text-[var(--text-faint)]">{currentCount - Math.max(0, ownFiles.length - 1)}</span>
                         </button>
                       </h4>
                       <span className="ml-auto hidden text-[10px] text-[var(--text-faint)] md:inline">
@@ -912,9 +931,12 @@ export function ProjectHistoryControls({
                         </div>
                       ) : currentFiles.length ? (
                         <ul>
-                          {currentFiles.map((f) => (
-                            <FileRow key={f.path} file={f} state={t(`versions.file${f.change[0].toUpperCase()}${f.change.slice(1)}`)} back={fileBackOf(f)} />
+                          {currentFiles.filter((f) => !isStudioFile(f.path)).map((f) => (
+                            <FileRow key={f.path} file={f} state={t(`versions.file${f.change[0].toUpperCase()}${f.change.slice(1)}`)} back={fileBackOf([f])} />
                           ))}
+                          {ownFiles.length ? (
+                            <FileRow file={{ ...ownFiles[0], change: 'modified' }} called={t('versions.studioFiles')} state={t('versions.fileModified')} back={fileBackOf(ownFiles, t('versions.studioFiles'))} />
+                          ) : null}
                           {currentCount > currentFiles.length ? (
                             <li className="px-2 py-1 text-[11px] text-[var(--text-faint)]">
                               {t('versions.moreFiles').replace('{n}', String(currentCount - currentFiles.length))}

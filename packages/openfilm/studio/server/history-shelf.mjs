@@ -6,7 +6,6 @@
  * the repository small. Nothing here ever takes away a file that arrived whole.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -140,6 +139,12 @@ export async function readyRepo({ repo, token, make = false, hosts = GITHUB }) {
   const call = caller(token, hosts), [owner, name] = repo.split('/');
   let found = await call(`/repos/${repo}`, { none: 404 });
   const me = make || !found ? await call('/user') : null;
+  if (!found && me.login.toLowerCase() !== owner.toLowerCase()) {
+    /* invited, and not said yes yet: asking for that very film is the yes */
+    const asked = await call('/user/repository_invitations?per_page=100', { none: 403 });
+    const mine = asked?.find((/** @type {any} */ i) => i.repository?.full_name?.toLowerCase() === repo.toLowerCase());
+    if (mine) { await call(`/user/repository_invitations/${mine.id}`, { method: 'PATCH' }); found = await call(`/repos/${repo}`, { none: 404 }); }
+  }
   if (!found) {
     if (!make || me.login.toLowerCase() !== owner.toLowerCase()) throw refused();
     found = await call('/user/repos', { method: 'POST', body: { name, private: true, auto_init: true, description: 'A film shared from OpenFilm' } });
@@ -151,6 +156,41 @@ export async function readyRepo({ repo, token, make = false, hosts = GITHUB }) {
     await call(`/repos/${repo}/contents/README.md`, { method: 'PUT', body: { message: 'Begin', content: Buffer.from('# A film shared from OpenFilm\n\nOpen it in OpenFilm: Projects, Get from GitHub, this page\'s address.\n').toString('base64') } });
   }
   return { name: me ? String(me.name || me.login) : '' };
+}
+
+/** Someone who can open a shared film: `waiting`: invited, and not said yes yet. @typedef {{ login: string, me?: boolean, waiting?: boolean }} Person */
+
+/**
+ * Who can open the film shared in `repo`: everyone there, or, first, one more invited (`add`) or taken out (`remove`),
+ * by their name in GitHub's addresses. `find`: only who that is, before they are let in.
+ * @param {{ repo: string, token: string, find?: string, add?: string, remove?: string, hosts?: Hosts }} o
+ * @returns {Promise<{ people: Person[], owner: boolean } | { found: { login: string, name: string } }>}
+ */
+export async function peopleOf({ repo, token, find, add, remove, hosts = GITHUB }) {
+  const call = caller(token, hosts), at = `/repos/${repo}`;
+  const nobody = () => new HistoryError('nobody on GitHub has that name', 404, 'person');
+  const named = (/** @type {string} */ said) => {
+    const login = said.trim().replace(/^@/, '');
+    if (!/^[a-z\d](?:-?[a-z\d]){0,38}$/i.test(login)) throw nobody();
+    return login;
+  };
+  if (find !== undefined) {
+    const who = await call(`/users/${named(find)}`, { none: 404 });
+    if (who?.type !== 'User') throw nobody();
+    return { found: { login: who.login, name: String(who.name || who.login) } };
+  }
+  /* who is waiting is told to the owner alone */
+  const invited = async () => /** @type {any[]} */ (await call(`${at}/invitations?per_page=100`).catch((e) => { if (e.code !== 'access') throw e; return []; })).filter((i) => i.invitee);
+  if (add !== undefined) await call(`${at}/collaborators/${named(add)}`, { method: 'PUT', body: { permission: 'push' } });
+  if (remove !== undefined) {
+    const login = named(remove), waits = (await invited()).find((i) => i.invitee.login.toLowerCase() === login.toLowerCase());
+    await call(waits ? `${at}/invitations/${waits.id}` : `${at}/collaborators/${login}`, { method: 'DELETE' });
+  }
+  const [me, there, waiting] = await Promise.all([call('/user'), call(`${at}/collaborators?per_page=100`), invited()]);
+  return {
+    people: [...there.map((/** @type {any} */ p) => ({ login: p.login, ...(p.login === me.login ? { me: true } : {}) })), ...waiting.map((i) => ({ login: i.invitee.login, waiting: true }))],
+    owner: there.some((/** @type {any} */ p) => p.login === me.login && p.permissions?.admin),
+  };
 }
 
 /**
@@ -234,16 +274,4 @@ export function githubShelf({ repo, token, hosts = GITHUB }) {
       catch (e) { throw e instanceof HistoryError || /** @type {NodeJS.ErrnoException} */ (e).code === 'ENOSPC' ? e : offline(); }
     },
   };
-}
-
-/* the desktop app is started without the Terminal's PATH */
-const GH = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
-
-/** The person's GitHub key, as GitHub's own `gh` keeps it (`gh auth login`); null: not signed in, or no gh. @returns {Promise<string | null>} */
-export async function githubToken() {
-  for (const gh of GH) {
-    const said = await new Promise((done) => execFile(gh, ['auth', 'token', '--hostname', 'github.com'], { timeout: 15_000, windowsHide: true }, (e, out) => done(e ? null : out.trim()))).catch(() => null);
-    if (said) return /** @type {string} */ (said);
-  }
-  return null;
 }

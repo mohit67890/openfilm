@@ -15,7 +15,7 @@ const clock = (seconds: number) =>
     .padStart(2, '0')}`;
 
 /** A version of the project played from its own read-only folder (the editor's place `history.preview`). */
-export function VersionPreview({ projectId, commit }: { projectId: string; commit: string | null }) {
+export function VersionPreview({ projectId, commit, part }: { projectId: string; commit: string | null; part?: string }) {
   const t = useT();
   const [snapshot, setSnapshot] = React.useState<HistoryVersion | null>(null);
   const [failed, setFailed] = React.useState(false);
@@ -26,7 +26,7 @@ export function VersionPreview({ projectId, commit }: { projectId: string; commi
     setFailed(false);
     const load = async () => {
       if (commit) {
-        const result = await historyPreview(projectId, commit);
+        const result = await historyPreview(projectId, commit, part);
         if (active) {
           if (result.ok) setSnapshot(result.body);
           else setFailed(true);
@@ -44,7 +44,7 @@ export function VersionPreview({ projectId, commit }: { projectId: string; commi
     return () => {
       active = false;
     };
-  }, [projectId, commit, attempt]);
+  }, [projectId, commit, part, attempt]);
 
   if (failed || (snapshot && !snapshot.doc))
     return (

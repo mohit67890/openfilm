@@ -7,12 +7,13 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import './own-temp.mjs';
-import { githubShelf, readyRepo } from '../../../packages/openfilm/studio/server/history-shelf.mjs';
+import { githubShelf, peopleOf, readyRepo } from '../../../packages/openfilm/studio/server/history-shelf.mjs';
 
 const sha = (body) => createHash('sha256').update(body).digest('hex');
 const code = (want) => (e) => { assert.equal(e.code, want, e.stack); return true; };
 
-/** `on`: what goes wrong, by a request's `METHOD path`. */
+const USERS = { key: { login: 'ana', name: 'Ana Lima' }, bokey: { login: 'Bo-Lin', name: 'Bo Lin' } };
+/** `on`: what goes wrong, by a request's `METHOD path`. A repository's `people` may open it, its `asked` ([{ id, login }]) are invited. */
 async function github(t, { repos = {}, on = {} } = {}) {
   const seen = [], bodies = new Map();
   let id = 100;
@@ -24,11 +25,28 @@ async function github(t, { repos = {}, on = {} } = {}) {
     for await (const part of req) parts.push(part);
     const body = Buffer.concat(parts), say = (status, what) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(what)); };
     if (url.pathname.startsWith('/stored/')) return res.end(bodies.get(Number(url.pathname.slice(8))));
-    if (req.headers.authorization !== 'Bearer key') return say(401, {});
-    if (url.pathname === '/user') return say(200, { login: 'ana', name: 'Ana Lima' });
+    const me = USERS[req.headers.authorization?.replace('Bearer ', '')];
+    if (!me) return say(401, {});
+    if (url.pathname === '/user') return say(200, me);
+    if (url.pathname === '/users/bo-lin') return say(200, { ...USERS.bokey, type: 'User' });
+    if (url.pathname === '/users/a-company') return say(200, { login: 'a-company', type: 'Organization' });
+    if (url.pathname === '/user/repository_invitations') return say(200, Object.entries(repos).flatMap(([name, r]) => (r.asked ?? []).filter((a) => a.login === me.login).map((a) => ({ id: a.id, repository: { full_name: name } }))));
+    const yes = /^\/user\/repository_invitations\/(\d+)$/.exec(url.pathname);
+    if (yes && req.method === 'PATCH') { for (const r of Object.values(repos)) { const a = r.asked?.find((x) => x.id === Number(yes[1])); if (a) { r.people.push(a.login); r.asked = r.asked.filter((x) => x !== a); } } res.writeHead(204); return res.end(); }
     if (url.pathname === '/user/repos') { const asked = JSON.parse(body); repos[`ana/${asked.name}`] = { private: asked.private, commits: asked.auto_init ? 1 : 0, releases: [] }; return say(201, { private: asked.private }); }
     const m = /^\/repos\/([^/]+\/[^/]+)(.*)$/.exec(url.pathname), repo = m && repos[m[1]], rest = m?.[2];
-    if (!repo) return say(404, {});
+    if (!repo || (repo.people && !repo.people.includes(me.login))) return say(404, {});
+    const owns = m[1].startsWith(`${me.login}/`);
+    if (rest === '/collaborators') return say(200, repo.people.map((login) => ({ login, permissions: { admin: m[1].startsWith(`${login}/`) } })));
+    if (/^\/(collaborators|invitations)/.test(rest) && !owns) return say(403, {});
+    if (rest === '/invitations') return say(200, repo.asked.map((a) => ({ id: a.id, invitee: { login: a.login } })));
+    if (rest.startsWith('/invitations/')) { repo.asked = repo.asked.filter((a) => a.id !== Number(rest.slice(13))); res.writeHead(204); return res.end(); }
+    if (rest.startsWith('/collaborators/')) {
+      const login = Object.values(USERS).find((u) => u.login.toLowerCase() === rest.slice(15).toLowerCase()).login;
+      if (req.method === 'DELETE') repo.people = repo.people.filter((p) => p !== login);
+      else { assert.deepEqual(JSON.parse(body), { permission: 'push' }); repo.asked.push({ id: id += 1, login }); return say(201, {}); }
+      res.writeHead(204); return res.end();
+    }
     if (!rest) return say(200, { private: repo.private, permissions: { push: repo.push !== false } });
     if (rest === '/commits') return repo.commits ? say(200, [{}]) : say(409, { message: 'Git Repository is empty.' });
     if (rest === '/contents/README.md') { repo.commits = 1; return say(201, {}); }
@@ -128,4 +146,23 @@ test('a film goes only to a private repository the person may add to; one of the
   const one = file('one');
   await githubShelf({ repo: 'ana/empty', token: 'key', hosts: hub.hosts }).send(one.media, one.path, none);
   assert.equal(hub.repos['ana/empty'].releases.length, 1);
+});
+
+test('one more person is let in by their name; asking for that film is their yes, and nobody else\'s; taken out, it is closed to them', async (t) => {
+  const hub = await github(t, { repos: { 'ana/film': { private: true, commits: 1, releases: [], people: ['ana'], asked: [] }, 'ana/other': { private: true, commits: 1, releases: [], people: ['ana'], asked: [] } } });
+  const people = (o, token = 'key') => peopleOf({ repo: 'ana/film', token, hosts: hub.hosts, ...o });
+  const enter = (repo) => readyRepo({ repo, token: 'bokey', hosts: hub.hosts });
+  assert.deepEqual(await people({ find: ' @bo-lin ' }), { found: { login: 'Bo-Lin', name: 'Bo Lin' } });
+  for (const find of ['nobody-here', 'a-company', '../../user', '']) await assert.rejects(people({ find }), code('person'), find);
+  await assert.rejects(enter('ana/film'), code('access'));
+  assert.deepEqual(await people({ add: 'Bo-Lin' }), { people: [{ login: 'ana', me: true }, { login: 'Bo-Lin', waiting: true }], owner: true });
+  await assert.rejects(enter('ana/other'), code('access'));
+  await enter('ana/film');
+  assert.deepEqual(await people({}, 'bokey'), { people: [{ login: 'ana' }, { login: 'Bo-Lin', me: true }], owner: false });
+  assert.deepEqual((await people({ remove: 'bo-lin' })).people, [{ login: 'ana', me: true }]);
+  await assert.rejects(enter('ana/film'), code('access'));
+  /* one invited and not there yet is taken back the same way */
+  await people({ add: 'Bo-Lin' });
+  assert.deepEqual((await people({ remove: 'Bo-Lin' })).people, [{ login: 'ana', me: true }]);
+  await assert.rejects(enter('ana/film'), code('access'));
 });

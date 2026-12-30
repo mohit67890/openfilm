@@ -6,8 +6,8 @@
  * its clips. Its reading is still Studio's own modules (plugins/film/lib/film-doc.mjs, plugins/film/server/closure.mjs, person-merge.mjs),
  * which move into this folder with the rest of the film (internal/plugin-system.md §12).
  */
-import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import {
   alike, clipFile, FILM_FILE, filmClosure, filmDiff, filmHtml, filmReplaced, folderView, kindOf, merge3, readFilmFile, readProjectFilm, settleFiles, settleProjectFilm,
   STUDIO_STATE, unitsOf,
@@ -132,9 +132,22 @@ function joinState(path, base, ours, theirs) {
   } catch { return null; }
 }
 
+/** What a timeline is called by the index's text, by its folder ('': the film's own, '' too when it has no name). @param {string | null} text @param {string} folder */
+function calledIn(text, folder) {
+  const index = (() => { try { return record(JSON.parse(text ?? 'null')); } catch { return {}; } })();
+  const name = folder ? record(index.names)[folder] : index.main;
+  return typeof name === 'string' && name.trim() ? timelineName(name) : folder.replace(/^.*\//, '');
+}
+
 /** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
   whole: compoundOuter,
+  /* a timeline's own folder has a history of that timeline alone; the film's has all of them */
+  scope(root) {
+    const whole = compoundOuter(root), here = relative(whole, root).split(sep).join('/');
+    const text = (() => { try { return readFileSync(join(whole, INDEX), 'utf8'); } catch { return null; } })();
+    return { part: here ? calledIn(text, here) : null, main: calledIn(text, ''), parts: 1 + filmsIn(whole).filter((folder) => /^timelines\/[^/]+$/.test(folder)).length };
+  },
   kept: keptOf,
   /* the same, read from a version's files (an earlier Studio's history brought up to date, history-migrate.mjs) */
   keptIn: (view) => filmClosure(view),
@@ -188,9 +201,7 @@ export const history = {
   part(path, read) {
     const tab = path === FILM_FILE || STUDIO_STATE.includes(path) ? '' : TAB.exec(path)?.[0];
     if (tab === undefined) return null;
-    const index = (() => { try { return record(JSON.parse(read(INDEX) ?? 'null')); } catch { return {}; } })();
-    const name = tab ? record(index.names)[tab] : index.main;
-    return { key: tab, name: typeof name === 'string' && name.trim() ? timelineName(name) : tab.replace(/^timelines\//, '') };
+    return { key: tab, name: calledIn(read(INDEX), tab) };
   },
   merge: { [FILM_FILE]: mergeFilm },
 };

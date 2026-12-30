@@ -40,7 +40,8 @@ import {
 import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
 import { isSharing } from './history-records.mjs';
 import { historyDir } from './history-open.mjs';
-import { addressFor, isShared, openShared, shareAt, sharingStatus, sync, undoSync } from './history-sync.mjs';
+import { githubSignInState, githubToken, signIn, stopSignIn } from './github-account.mjs';
+import { addressFor, filmPeople, isShared, openShared, shareAt, sharingStatus, sizeToSend, sync, undoSync } from './history-sync.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
 import { createAutoVersions } from './auto-versions.mjs';
@@ -207,6 +208,8 @@ const SKILL_SAY = new Set(['installed', 'update', 'replace', 'rollback', 'auto-u
  * - money: those services, a service's billing page (providers/<id>/billing), the answer to a question about spending
  *   (get/asks/<id>), and an action that spends said yes to (the actions' route)
  * - private submission previews, including reads
+ * - who sees a film that is not public: signing in to GitHub (github/…), sharing a film there or no more, and who is let in
+ *   (projects/<id>/history/sharing, …/people)
  * A plugin's own route (plugins/<id>/…, plugin-servers.mjs) is judged as Studio's own at the same
  * path, so no plugin opens one of these to an agent.
  * @param {string[]} parts the path after /api/ @param {string} method @returns {boolean}
@@ -215,7 +218,8 @@ export function personsSay(parts, method) {
   if (parts[0] === 'plugins' && parts[1] === 'film' && parts[2] === 'community' && parts[3] === 'preview') return true;
   if (method === 'GET' || method === 'HEAD') return false;
   const [head, second] = parts;
-  if (head === 'providers' || head === 'local-models') return true;
+  if (head === 'providers' || head === 'local-models' || head === 'github') return true;
+  if (head === 'projects') return parts[2] === 'history' && (parts[3] === 'sharing' || parts[3] === 'people');
   if (head === 'locations') return method === 'PUT';
   if (head === 'storage' && second === 'auto') return true;
   if (head === 'voices') return parts.length === 1 && method === 'POST';
@@ -374,7 +378,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
   const historyProject = async (project, action) => {
     const hooks = await historyHooks();
     wholeOf = (root) => hooks.map((h) => h.whole?.(root)).find((found) => found) ?? root;
-    const root = action === 'turns' ? project.path : action === 'sharing' || action === 'sync' ? wholeOf(project.path) : historyRoot(project.path);
+    const root = action === 'turns' ? project.path : action === 'sharing' || action === 'sync' || action === 'people' ? wholeOf(project.path) : historyRoot(project.path);
     return root === project.path ? project : await projectNamed(root, { unlisted: true }) ?? await openProject(root);
   };
   /* An editor follows the jobs it asked for until its files, film or preferences change. Bound the scans kept
@@ -420,7 +424,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const project = await openProject(folder);
     await tellPlugins('created', [project.path, {}]);
     return project;
-  }, shared: async (url, name, onProgress) => {
+  }, signedIn: async () => Boolean(await githubToken()), shared: async (url, name, onProgress) => {
     if (!(await isShared(url))) return null;
     const project = await createProject(name, async (folder) => {
       await openShared(folder, { url, onProgress: ({ phase, done, total }) => onProgress(phase === 'get'
@@ -836,6 +840,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* ── own keys and who makes each kind of media (Settings → Services): never a key back; see providers/index.mjs ── */
     if (parts[0] === 'providers') return providersRoute(req, res, parts.slice(1), { openBrowser, logoutRetries });
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
+    /* signing in to GitHub, where films are shared (github-account.mjs): begun → { code, url }, how it is → { state }, given up */
+    if (parts[0] === 'github' && parts[1] === 'sign-in' && parts.length === 2) {
+      if (req.method === 'POST') return json(res, 200, await signIn());
+      if (req.method === 'GET') return json(res, 200, { state: githubSignInState() });
+      if (req.method === 'DELETE') { stopSignIn(); return json(res, 200, {}); }
+    }
     /* the models that run on this computer (Settings → Services → Local services; local-models.mjs) */
     if (parts[0] === 'local-models') return localModelsRoute(req, res, parts.slice(1));
     /* what the person changed in a project while an agent worked, kept over its writes: the note for the agent named
@@ -2307,7 +2317,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          GET    history/versions/:commit         → { files, summary }: what that version changed
          GET    history/size                     → { bytes, deleted, keepDays, until }: the room the versions take, what the
                                                    deleted ones hold of it, and until when each can be recovered
-         GET    history/versions/:commit/preview → { folder, doc, missing }: a read-only copy on the projects' origin
+         GET    history/versions/:commit/preview[?part=] → { folder, doc, missing }: a read-only copy on the projects' origin
          POST   history/save      { message? }   commit the changes as a version → { commit, unkept? }: the large files on
                                                    another disk it knows but holds no copy of
          POST   history/name      { commit, name }   a version's name, given or changed ('': none)
@@ -2323,7 +2333,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/sharing[?look=1]         where the film is shared, how many versions are to send and to get (`look`:
                                                  asked there now) → { sharing: { url, name, send, get, undo } | null }
-         GET    history/sharing?suggest=<name>   the address a film of that name would be shared at → { url }
+         GET    history/sharing?suggest=<name>   the address a film of that name would be shared at, and about how much that sends → { url, bytes }
+         GET    history/people[?find=<name>]     who can open the shared film → { people, owner }, or who a name on GitHub is → { found }
+         POST   history/people   { add } | { remove }   one more let in, or taken out → { people, owner }
          POST   history/sharing  { url }         shared at a private repository of GitHub's, made when there is none; null: no more
          POST   history/sync     { choices?, back? }   this film and the shared one made the same (history-sync.mjs)
                                                  → { sent, got, before } | { conflicts } | { back, parts }: to be asked first
@@ -2349,17 +2361,21 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 50, 1), 1000);
         const [state, { versions, more, deletedCount }] = await Promise.all([historyStatus(of.path, { onProgress: onProgress('load') }), log(of.path, { limit, deleted: url.searchParams.get('deleted') === '1', includeDeletedCount: true })]);
         const failing = autoVersions.failing(of.path);
-        return json(res, 200, { status: state, versions, more, deletedCount, ...(failing ? { autoFailed: errorCode(failing) } : {}) });
+        const scope = (await historyHooks()).map((h) => h.scope?.(of.path)).find((s) => s);
+        return json(res, 200, { status: state, versions, more, deletedCount, ...(scope ? { scope } : {}), ...(failing ? { autoFailed: errorCode(failing) } : {}) });
       }
       if (history[0] === 'versions' && history.length === 2 && req.method === 'GET') return json(res, 200, await versionChanges(of.path, history[1]));
       if (history[0] === 'size' && history.length === 1 && req.method === 'GET') return json(res, 200, await historySize(of.path));
       if (history[0] === 'versions' && history.length === 3 && history[2] === 'preview' && req.method === 'GET') {
         const snapshot = await historyPreviews.get(of.path, history[1]);
+        /* one timeline of it (`part`: its folder) */
+        const part = url.searchParams.get('part') ?? '', shownAt = part ? join(snapshot.path, part) : snapshot.path;
+        if (relative(snapshot.path, shownAt).startsWith('..') || (part && !existsSync(shownAt))) throw new HttpError(404, 'that version does not have it');
         /* what the plugins show of it (plugin-hooks.mjs history `preview`: the film's doc) */
         const shown = {};
-        for (const hooks of await historyHooks()) if (hooks.preview) Object.assign(shown, await hooks.preview(snapshot.path));
+        for (const hooks of await historyHooks()) if (hooks.preview) Object.assign(shown, await hooks.preview(shownAt));
         return json(res, 200, {
-          folder: pages.folderUrl({ id: `${of.id}/history/${history[1]}`, path: snapshot.path }),
+          folder: pages.folderUrl({ id: `${of.id}/history/${history[1]}`, path: shownAt }),
           ...shown, missing: snapshot.missing,
         });
       }
@@ -2428,7 +2444,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the film shared with others (history-sync.mjs) */
       if (history[0] === 'sharing' && history.length === 1) {
         const suggest = url.searchParams.get('suggest');
-        if (req.method === 'GET' && suggest !== null) return json(res, 200, { url: await addressFor(suggest) });
+        if (req.method === 'GET' && suggest !== null) return json(res, 200, { url: await addressFor(suggest), bytes: await sizeToSend(of.path) });
         if (req.method === 'GET') return json(res, 200, { sharing: await sharingStatus(of.path, { look: url.searchParams.get('look') === '1' }) });
         if (req.method === 'POST') {
           const { url: address } = /** @type {{ url?: unknown }} */ (await readJson(req));
@@ -2436,6 +2452,12 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
           historyChanged(of.path);
           return json(res, 200, { sharing: await sharingStatus(of.path) });
         }
+      }
+      if (history[0] === 'people' && history.length === 1 && (req.method === 'GET' || req.method === 'POST')) {
+        const find = url.searchParams.get('find');
+        if (req.method === 'GET') return json(res, 200, await filmPeople(of.path, find === null ? {} : { find }));
+        const { add, remove } = /** @type {{ add?: unknown, remove?: unknown }} */ (await readJson(req));
+        return json(res, 200, await filmPeople(of.path, { ...(typeof add === 'string' ? { add } : {}), ...(typeof remove === 'string' ? { remove } : {}) }));
       }
       if (history[0] === 'sync' && history.length === 1 && req.method === 'POST') {
         const { choices, back } = /** @type {{ choices?: unknown, back?: unknown }} */ (await readJson(req).catch(() => ({})) ?? {});

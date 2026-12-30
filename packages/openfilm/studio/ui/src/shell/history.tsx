@@ -10,8 +10,8 @@ import { projectEvents } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { openProject } from '@/lib/navigate';
-import { autoFailedText, historyMoved } from '@/lib/project-history';
-import { ProjectHistoryButton, ProjectHistoryControls } from '@/components/ProjectHistoryControls';
+import { autoFailedText, historyMoved, newsText } from '@/lib/project-history';
+import { ProjectHistoryButton, ProjectHistoryControls, progressText } from '@/components/ProjectHistoryControls';
 import { useProjectHistory } from '@/components/use-project-history';
 import { settleWorkbenches, tellRestored, tellRestoredOf } from '@/studio/hub';
 
@@ -58,7 +58,10 @@ export function useHistoryWindow(projectId: string, { available, projectName, on
     void settleWorkbenches();
     setOpen((v) => !v);
   }, []);
-  const button = available ? <ProjectHistoryButton open={open} onClick={toggle} className={className} /> : null;
+  /* what the others sent, or how far a sync is, told on the button too: the window may be closed */
+  const { progress, sharing } = history;
+  const news = progress?.phase === 'get' || progress?.phase === 'send' ? progressText(progress, t) : newsText(t, language, sharing);
+  const button = available ? <ProjectHistoryButton open={open} news={news} onClick={toggle} className={className} /> : null;
   const over = (
     <ProjectHistoryControls projectId={projectId} projectName={projectName} history={history} open={open && available}
       onClose={() => setOpen(false)} onError={onError}
