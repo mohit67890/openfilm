@@ -1146,6 +1146,7 @@ export const en = {
     syncNewest: "Go to the newest version",
     olderShown: "An older version of the shared film",
     renamedNew: "You both added “{from}”. Yours is now “{to}”.",
+    renamedOld: "“{from}” was replaced. Timelines that play the old one now use “{to}”.",
     putBack: "Put them back and sync",
     errorFilesGone: "The film uses files that are gone from its folder: {files}. Put them back, or take their clips out of the timelines and sync again. Nothing was sent.",
     shareAddressLabel: "Address on GitHub",

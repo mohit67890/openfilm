@@ -1112,6 +1112,7 @@ export const ja: Words = {
     syncNewest: "最新のバージョンへ",
     olderShown: "共有中の作品の以前のバージョン",
     renamedNew: "二人とも「{from}」を追加しました。あなたのものは「{to}」になりました。",
+    renamedOld: "「{from}」は差し替えられました。前のものを使うタイムラインは「{to}」を使います。",
     putBack: "元に戻して同期",
     errorFilesGone: "作品で使っているファイルがフォルダからなくなっています：{files}。元に戻すか、そのクリップをタイムラインから外して、もう一度同期してください。何も送信していません。",
     shareAddressLabel: "GitHub のアドレス",

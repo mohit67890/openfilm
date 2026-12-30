@@ -1109,6 +1109,7 @@ export const zhCN: Words = {
     syncNewest: "回到最新版本",
     olderShown: "共享影片的较早版本",
     renamedNew: "你们都添加了“{from}”。你的现在叫“{to}”。",
+    renamedOld: "“{from}”已被替换。仍用旧文件的时间线现在用“{to}”。",
     putBack: "放回并同步",
     errorFilesGone: "影片用到的文件已不在它的文件夹里：{files}。请放回，或把对应片段从时间线上移除后再同步。没有发送任何内容。",
     shareAddressLabel: "GitHub 地址",

@@ -1108,6 +1108,7 @@ export const ko: Words = {
     syncNewest: "최신 버전으로 이동",
     olderShown: "공유 중인 영상의 이전 버전",
     renamedNew: "두 사람 모두 “{from}”을(를) 추가했습니다. 내 것은 이제 “{to}”입니다.",
+    renamedOld: "“{from}”이(가) 교체되었습니다. 이전 것을 쓰는 타임라인은 이제 “{to}”을(를) 씁니다.",
     putBack: "되돌리고 동기화",
     errorFilesGone: "영상에 쓰는 파일이 폴더에서 사라졌습니다: {files}. 되돌리거나 해당 클립을 타임라인에서 뺀 뒤 다시 동기화하세요. 아무것도 보내지 않았습니다.",
     shareAddressLabel: "GitHub 주소",

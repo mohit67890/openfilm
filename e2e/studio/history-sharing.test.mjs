@@ -185,6 +185,15 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await writeFile(join(bo, TAB), film('../../', ['a', 0, 2], ['b', 2, 4], ['d', 4, 7]));
   await writeFile(join(bo, 'film.html'), film('', ['a', 0, 2], ['b', 2, 4], ['c', 4, 6], ['e', 6, 8]));
   await sync(bo);
+  /* a sync that turns out to need signing in once the window is closed: the button says that it did not go through */
+  let answerNow;
+  const asked = new Promise((done) => { answerNow = done; });
+  await page.route('**/history/sync', async (route) => { await asked; await answer(route, { error: 'x', code: 'signed-out' }, 401); }, { times: 1 });
+  await open();
+  await window.getByRole('button', { name: /^(Save and sync|Sync)$/ }).click();
+  await close();
+  answerNow();
+  await page.getByRole('button', { name: 'Version history · The last sync didn’t go through', exact: true }).waitFor();
   /* told on the button, the window closed */
   await page.reload();
   await page.getByRole('button', { name: 'Version history · Bo sent 1 version (Timeline 01, Second)', exact: true }).waitFor();
@@ -257,6 +266,7 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await press('Undo last sync');
   await says(/You changed the film after that sync/);
   await press('Show that version');
+  await window.getByText(/You changed the film after that sync/).waitFor({ state: 'detached' });
   await shot('undo-refused');
   await window.getByRole('button', { name: /^Yours, before syncing/, pressed: true }).waitFor();
   await plays(window, 'ae');

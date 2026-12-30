@@ -34,7 +34,8 @@ import { ASSETS } from './files.mjs';
  *   one; `gone`: the side that deleted it; `folder`, `mineFolder`: where a timeline that shows it is ('': the project's own),
  *   in the shared film and in ours, so both can be watched
  * @typedef {Clash & { keep: 'mine' | 'theirs' }} Choice
- * @typedef {{ from: string, to: string }} Renamed   what we added under a name they gave to another thing, and what it is called now
+ * @typedef {{ from: string, to: string, replaced?: true }} Renamed   what we added under a name they gave to another thing, and what it is called now;
+ *   `replaced`: one of us put something else under that name, and what still plays the old one has it under `to`
  * @typedef {{ from: string, to: string, folder: boolean }} Move
  * @typedef {Sides & { moves: Move[], afresh: boolean }} Undone   a sync taken back here, with what it called apart; `afresh`:
  *   theirs is what it was then, so that sync is done over; else theirs has it in it
@@ -47,6 +48,8 @@ const STUDIO = '.openfilm/';
 /** The folders on the way to a file, the outermost first. @param {string} path */
 const above = (path) => { const parts = path.split('/'); return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('/')); };
 const foldersOf = (/** @type {Version} */ version) => new Set([...version.keys()].flatMap(above));
+/** Its files and folders, by name. */
+const allIn = (/** @type {Version} */ version) => new Set([...version.keys(), ...foldersOf(version)]);
 
 /** A file under another name; footage kept elsewhere by a link of its own. @param {Entry} entry @param {string} path @param {string} to @returns {Entry} */
 const as = (entry, path, to) => (entry.place ? { ...entry, place: { ...entry.place, link: entry.place.link.name === path ? { ...entry.place.link, name: to } : { name: to, to: entry.place.to, directory: false } } } : entry);
@@ -55,11 +58,12 @@ const as = (entry, path, to) => (entry.place ? { ...entry, place: { ...entry.pla
 async function moved(repo, version, moves) {
   const inside = foldersOf(version), going = moves.filter(({ from, to }) => (version.has(from) || inside.has(from)) && !version.has(to) && !inside.has(to));
   if (!going.length) return version;
+  const there = allIn(version);
   /** @type {Version} */
   const out = new Map();
   for (const [path, entry] of version) {
     const move = going.find(({ from }) => path === from || path.startsWith(`${from}/`)), to = move ? move.to + path.slice(move.from.length) : path;
-    const text = READS.test(path) ? await textOf(repo, path, entry) : null, now = text === null ? null : pointed(text, posix.dirname(path), going);
+    const text = READS.test(path) ? await textOf(repo, path, entry) : null, now = text === null ? null : pointed(text, posix.dirname(path), going, there);
     out.set(to, now !== null && now !== text ? await written(repo, now, entry.mode) : to === path ? entry : as(entry, path, to));
   }
   return out;
@@ -80,15 +84,15 @@ const WRITTEN = [
 const inAttribute = (/** @type {string} */ s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /**
- * `text`, of a file in `dir`, with what moved named where it is now: by its path from there, or from the project. The rest
- * stays byte for byte. ponytail: a name put together while a page runs (`'photo' + n`) is not seen, as when a file is renamed.
- * @param {string} text @param {string} dir @param {Move[]} moves
+ * `text`, of a file in `dir`, with what moved named where it is now: by its path from there, or from the project (unless
+ * `there`, the names in the project, has one of that name in `dir`: that is meant then). The rest stays byte for byte. ponytail: a name put together while a page runs (`'photo' + n`) is not seen, as when a file is renamed.
+ * @param {string} text @param {string} dir @param {Move[]} moves @param {Set<string>} there
  */
-function pointed(text, dir, moves) {
+function pointed(text, dir, moves, there) {
   /** @type {Map<string, { now: string, folder: boolean }>} */
   const forms = new Map();
   for (const { from, to, folder } of moves) {
-    const pairs = [[from, to]];
+    const pairs = dir !== '.' && there.has(`${dir}/${from}`) ? [] : [[from, to]];
     /* within what moved, its files are where they were from one another */
     if (dir !== from && !dir.startsWith(`${from}/`)) pairs.push([posix.relative(dir, from), posix.relative(dir, to)]);
     for (const [was, now] of pairs) {
@@ -160,14 +164,14 @@ async function apart(repo, { base, ours, theirs, who }) {
   }
   if (!moves.size) return { ours, renamed: [], moves: [] };
 
-  const all = [...moves.values()];
+  const all = [...moves.values()], there = allIn(ours);
   /** @type {Version} */
   const out = new Map();
   for (const [path, entry] of ours) {
     const to = movedTo(path), changed = to !== path || !alike(entry, base.get(path));
     out.set(to, entry.place ? { ...entry, place: { ...entry.place, link: { ...entry.place.link, name: movedTo(entry.place.link.name) } } } : entry);
     const text = changed && READS.test(path) ? await textOf(repo, path, entry) : null;
-    let now = text === null ? null : pointed(text, posix.dirname(path), all);
+    let now = text === null ? null : pointed(text, posix.dirname(path), all, there);
     if (now !== null && path.startsWith(STUDIO)) {
       for (const { folder, to: at, n } of all) if (folder) for (const h of hooks) now = h.renamed?.(path, now, at, `(${[who.slice(0, 24).trim(), n > 1 || !mark ? n + (mark ? 0 : 1) : ''].filter(Boolean).join(' ')})`) ?? now;
     }
@@ -260,12 +264,12 @@ async function besides(repo, { base, ours, theirs, joined, picked }) {
     const replaced = [...side].filter(([path, e]) => { const now = joined.get(path); return now && !alike(now, e) && alike(e, base.get(path)) && (e.media || e.place || isMedia(path, e.size ?? 0)); });
     if (!replaced.length) continue;
     /** @type {Map<string, string>} */
-    const beside = new Map();
+    const beside = new Map(), there = allIn(side);
     for (const [page, entry] of [...joined]) {
       if (!READS.test(page) || !alike(entry, side.get(page)) || alike(entry, other.get(page)) || (!picked.has(page) && alike(entry, base.get(page)))) continue;
       const dir = posix.dirname(page), text = await textOf(repo, page, entry), before = picked.has(page) ? null : await textOf(repo, page, base.get(page));
       if (text === null) continue;
-      const plays = (/** @type {string | null} */ of, /** @type {string} */ path) => of !== null && pointed(of, dir, [{ from: path, to: `${path}~`, folder: false }]) !== of;
+      const plays = (/** @type {string | null} */ of, /** @type {string} */ path) => of !== null && pointed(of, dir, [{ from: path, to: `${path}~`, folder: false }], there) !== of;
       /** @type {Move[]} */
       const moves = [];
       for (const [path, e] of replaced) {
@@ -281,11 +285,11 @@ async function besides(repo, { base, ours, theirs, joined, picked }) {
             names.add(lowered(name));
           }
           beside.set(path, to);
-          told.push({ from: posix.basename(path), to: posix.basename(to) });
+          told.push({ from: posix.basename(path), to: posix.basename(to), replaced: true });
         }
         moves.push({ from: path, to: /** @type {string} */ (beside.get(path)), folder: false });
       }
-      if (moves.length) joined.set(page, await written(repo, pointed(text, dir, moves), entry.mode));
+      if (moves.length) joined.set(page, await written(repo, pointed(text, dir, moves, there), entry.mode));
     }
   }
   return told;
@@ -328,9 +332,10 @@ export async function joinVersions(repo, { choices, who = '', undone = [], ...si
     const [was, a, z] = [await textOf(repo, path, base.get(path)), await textOf(repo, path, o), await textOf(repo, path, t)];
     return a === null || z === null ? null : hooks.map((h) => h.join?.(path, was, a, z)).find((x) => typeof x === 'string') ?? null;
   };
-  const [had, mine, others] = [base, ours, theirs].map((of) => new Set([...of.keys()].map((path) => within(hooks, path))));
+  /* a folder may be left that has only a compound clip another timeline plays */
+  const [had, mine, others] = await Promise.all([base, ours, theirs].map(async (of) => new Set((await usesOf(repo, of)).keys())));
   /* one of them deleted the timeline these markers are of: what the other put in them does not go, or stay, without a word */
-  const deleted = (/** @type {string} */ path, /** @type {Set<string | null>} */ side) => { const part = isState(hooks, path) ? within(hooks, path) : null; return part !== null && had.has(part) && !side.has(part); };
+  const deleted = (/** @type {string} */ path, /** @type {Set<string>} */ side) => { const part = isState(hooks, path) ? within(hooks, path) : null; return part !== null && had.has(part) && !side.has(part); };
   /** @type {Set<string>} */
   const picked = new Set();
   for (const path of paths) {
@@ -375,8 +380,9 @@ export async function joinVersions(repo, { choices, who = '', undone = [], ...si
         if (to !== path) others.push({ from: path, to, folder: false });
       }
     }
+    const there = allIn(joined);
     if (others.length) for (const [path, entry] of joined) {
-      const text = READS.test(path) ? await textOf(repo, path, entry) : null, now = text === null ? null : pointed(text, posix.dirname(path), others);
+      const text = READS.test(path) ? await textOf(repo, path, entry) : null, now = text === null ? null : pointed(text, posix.dirname(path), others, there);
       if (now !== null && now !== text) joined.set(path, await written(repo, now, entry.mode));
     }
     renamed.push(...others.map(({ from, to }) => ({ from: posix.basename(from), to: posix.basename(to) })));

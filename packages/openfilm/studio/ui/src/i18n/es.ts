@@ -1145,6 +1145,7 @@ export const es: Words = {
     syncNewest: "Ir a la versión más reciente",
     olderShown: "Una versión anterior de la película compartida",
     renamedNew: "Los dos añadisteis «{from}». Lo tuyo ahora se llama «{to}».",
+    renamedOld: "«{from}» se ha sustituido. Las líneas de tiempo que usan el anterior usan ahora «{to}».",
     putBack: "Recuperarlos y sincronizar",
     errorFilesGone: "La película usa archivos que ya no están en su carpeta: {files}. Recupéralos, o quita sus clips de las líneas de tiempo y sincroniza de nuevo. No se ha enviado nada.",
     shareAddressLabel: "Dirección en GitHub",

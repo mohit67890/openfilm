@@ -76,8 +76,8 @@ export interface Conflict { key: string; name: string; by: string; files: Array<
 /** `back`: everyone is taken back; `forward`: what was changed since going back is put on the newest version. */
 export interface SyncHow { choices?: SyncChoice[]; back?: string; forward?: string }
 export type SyncChoice = Conflict['files'][number] & { keep: 'mine' | 'theirs' };
-/** What came of a sync: done (`renamed`: what both had added under one name, ours called so now), or what has to be asked first. */
-export type Synced = { sent: number; got: number; before: string | null; renamed?: Array<{ from: string; to: string }>; takenBack?: TakenBack[] } | { conflicts: Conflict[]; mine: string; theirs: string } | { back: string; parts: string[] };
+/** What came of a sync: done (`renamed`: what both had added under one name, ours called so now; `replaced`: what one of us replaced, the old one called so now), or what has to be asked first. */
+export type Synced = { sent: number; got: number; before: string | null; renamed?: Array<{ from: string; to: string; replaced?: true }>; takenBack?: TakenBack[] } | { conflicts: Conflict[]; mine: string; theirs: string } | { back: string; parts: string[] };
 export interface HistoryState {
   status: HistoryStatus;
   versions: Version[];

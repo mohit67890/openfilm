@@ -629,6 +629,8 @@ function movedIndex(index, places, to, mainName = '') {
     if (!at) main = name; else if (name !== undefined) names[at] = name;
     if (cameOf(index, from) !== at) came[at] = cameOf(index, from); else delete came[at];
   }
+  /* said, also when it is where it was at first: else it would be a list that does not know (cameAgain) */
+  if (before || Object.keys(came).length) came[''] ??= '';
   return { ...rest, ...(main === undefined ? {} : { main }), names, order: [...new Set(places.map((at) => to.get(at) ?? at))], ...(before || Object.keys(came).length ? { came } : {}) };
 }
 
@@ -653,27 +655,45 @@ function whereOf({ paths }, index) {
 
 /**
  * Which timeline is in each folder of a side whose list does not say it: an OpenFilm that does not know this wrote it, or it
- * is from before one was moved. Each is the one of `before` it has most of the clips of, then the name, then the folder.
+ * is from before one was moved. It is the one that is there by `own`, surely so under the name that one has; else unless its
+ * clips are clearly those of another of `by`, and its name too when nothing says that any was ever moved: two versions of
+ * one cut have most clips in common, a clip's id is only its file's name, and a name goes from one timeline to the other.
  * ponytail: one made there with all else new, made the main one, and the old main one deleted, is taken for the old one,
- * and asked about as that.
- * @param {Side} side @param {TimelineIndex} index @param {Side} before @param {TimelineIndex} was @returns {Promise<Record<string, string>>}
+ * and asked about as that; so are two versions of one cut that were swapped there and both edited, each for the other.
+ * @param {Side} side @param {TimelineIndex} index @param {Side} by @param {TimelineIndex} was @param {(folder: string) => string} own @returns {Promise<Record<string, string>>}
  */
-async function cameAgain(side, index, before, was) {
+async function cameAgain(side, index, by, was, own) {
   const called = (/** @type {TimelineIndex} */ of, /** @type {string} */ folder) => (folder ? of.names[folder] ?? folder.slice(TIMELINES.length + 1) : of.main ?? '');
-  const clips = async (/** @type {Side} */ of, /** @type {string} */ folder) => ({ folder, ids: new Set([...(await of.read(filmOf(folder)) ?? '').matchAll(/\sid="([^"]*)"/g)].map(([, id]) => id)) });
+  /* its clips: which they are, and as they are written, but for where the film is */
+  const clips = async (/** @type {Side} */ of, /** @type {string} */ folder) => {
+    const tags = [...(await of.read(filmOf(folder)) ?? '').matchAll(/<[^>]*\sid="([^"]*)"[^>]*>/g)];
+    return { folder, ids: new Set(tags.map(([, id]) => id)), tags: new Set(tags.map(([tag]) => tag.replaceAll('../', ''))) };
+  };
+  const both = (/** @type {Set<string>} */ a, /** @type {Set<string>} */ b) => [...a].filter((x) => b.has(x)).length;
   /** where each one is, by which it is: what the list does say stays @type {Map<string, string>} */
   const got = new Map(Object.entries(index.came ?? {}).map(([folder, which]) => [which, folder]));
-  const own = [...whereOf(before, was)].filter(([which]) => !got.has(which)), here = [...whereOf(side, { ...index, came: undefined }).values()].filter((folder) => !index.came?.[folder]);
-  const [now, then] = await Promise.all([Promise.all(here.map((folder) => clips(side, folder))), Promise.all(own.map(async ([which, folder]) => ({ which, ...await clips(before, folder) })))]);
-  const pairs = now.flatMap((a) => then.map((b) => ({ at: a.folder, which: b.which, like: [...a.ids].filter((id) => b.ids.has(id)).length / (Math.min(a.ids.size, b.ids.size) || 1) + (called(index, a.folder) === called(was, b.folder) ? 0.5 : 0) + (a.folder === b.folder ? 0.25 : 0) })));
+  const folders = [...whereOf(side, { ...index, came: undefined }).values()], places = whereOf(by, was), here = folders.filter((folder) => index.came?.[folder] === undefined);
+  const [now, then] = await Promise.all([Promise.all(here.map((folder) => clips(side, folder))), Promise.all([...places].filter(([which]) => !got.has(which)).map(async ([which, folder]) => ({ which, ...await clips(by, folder) })))]);
+  const there = new Set(places.values()), any = Object.entries(was.came ?? {}).some(([folder, which]) => folder !== which);
+  const pairs = now.flatMap((a) => then.flatMap((b) => {
+    const its = own(a.folder) === b.which, named = called(index, a.folder) === called(was, b.folder), ids = both(a.ids, b.ids) / (Math.min(a.ids.size, b.ids.size) || 1);
+    /* one goes to a new folder only by changing places with what is in its own then */
+    if (!its && (ids < 0.5 || (!any && !named) || (a.folder !== b.folder && !there.has(a.folder) && !folders.includes(b.folder)))) return [];
+    return [{ at: a.folder, which: b.which, like: its && named ? Infinity : ids + 2 * both(a.tags, b.tags) / (a.tags.size + b.tags.size || 1) + (its ? 0.5 : 0) + (named ? 0.25 : 0) }];
+  }));
   /** @type {Set<string>} */
   const found = new Set();
-  for (const { at, which, like } of pairs.sort((a, b) => b.like - a.like)) if (like >= 0.5 && !found.has(at) && !got.has(which)) { found.add(at); got.set(which, at); }
-  /* one that is like none was where it is, or, when that is another's, where that one is */
-  for (const folder of here) if (!found.has(folder)) { let which = folder; while (got.has(which)) which = /** @type {string} */ (got.get(which)); got.set(which, folder); }
+  for (const { at, which } of pairs.sort((a, b) => (a.like === b.like ? 0 : b.like - a.like))) if (!found.has(at) && !got.has(which)) { found.add(at); got.set(which, at); }
+  /* one that is like none is the one of its folder, or, when that is elsewhere, the one of the folder it is in */
+  for (const folder of here) {
+    if (found.has(folder)) continue;
+    let which = own(folder);
+    for (const seen = new Set(); got.has(which);) { which = seen.has(which) ? `${which}#` : (seen.add(which), own(/** @type {string} */ (got.get(which)))); }
+    got.set(which, folder);
+  }
   const came = { ...index.came };
   for (const [which, folder] of got) if (which !== folder) came[folder] = which;
-  return came;
+  return Object.keys(came).length ? { '': '', ...came } : came;
 }
 
 /**
@@ -690,12 +710,13 @@ async function cameAgain(side, index, before, was) {
 export async function alignedTimelines(all) {
   const index = await Promise.all(all.map(async ({ read }) => indexIn(await read(INDEX))));
   /* whoever moves one says so of the main one; one that does not, though another version does, may not know of it */
-  const unsaid = index.map((of) => !of.came?.['']);
-  const says = [2, 1].find((i) => !unsaid[i]);
-  if (unsaid[0] && says) index[0].came = await cameAgain(all[0], index[0], all[says], index[says]);
+  const unsaid = index.map((of) => of.came?.[''] === undefined);
+  const says = [2, 1].find((i) => !unsaid[i]) ?? [2, 1].find((i) => Object.keys(index[i].came ?? {}).length);
+  if (unsaid[0] && says) index[0].came = await cameAgain(all[0], index[0], all[says], index[says], (folder) => folder);
+  const known = new Set(whereOf(all[0], index[0]).values());
   for (const i of index.keys()) {
     if (!i || !unsaid[i]) continue;
-    const came = await cameAgain(all[i], index[i], all[0], index[0]);
+    const came = await cameAgain(all[i], index[i], all[0], index[0], (folder) => (known.has(folder) ? cameOf(index[0], folder) : folder));
     unsaid[i] = Boolean(index[0].came || Object.keys(came).length);
     if (unsaid[i]) index[i].came = came;
   }

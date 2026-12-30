@@ -78,7 +78,9 @@ export function useSharing({ projectId, projectName, history, unsaved, say, show
         : result.code === 'since' && from ? { label: t('versions.sinceShow'), run: () => show(from) } : undefined };
   };
   const { unfinished } = history;
-  const waits: Notice | null = unfinished === 'asks' ? { text: t('versions.syncAsks'), action: { label: t('versions.syncAnswer'), run: () => void sync() } } : unfinished && refused(unfinished);
+  const waits: Notice | null = unfinished === 'asks' ? { text: t('versions.syncAsks'), action: { label: t('versions.syncAnswer'), run: () => void sync() } }
+    /* signing in, and git, are asked for at once: said again later, it may long be done */
+    : unfinished && !['signed-out', 'git'].includes(unfinished.code ?? '') ? refused(unfinished) : null;
 
   const sync = async (how: SyncHow = {}, action?: Notice['action']) => {
     setAsking(null);
@@ -104,7 +106,7 @@ export function useSharing({ projectId, projectName, history, unsaved, say, show
         action && t('versions.shareDone'),
         body.got > 0 && count('versions.syncGot', body.got), body.sent > 0 && count('versions.syncSent', body.sent), !body.got && !body.sent && t('versions.syncSame'),
         ...(body.takenBack ?? []).map((b) => backText(t, language, 'versions.gotBack', b)),
-        ...(body.renamed ?? []).map((r) => t('versions.renamedNew').replace('{from}', () => nameOf(r.from)).replace('{to}', () => nameOf(r.to))),
+        ...(body.renamed ?? []).map((r) => t(r.replaced ? 'versions.renamedOld' : 'versions.renamedNew').replace('{from}', () => nameOf(r.from)).replace('{to}', () => nameOf(r.to))),
       ]),
       action,
     });
