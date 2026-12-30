@@ -388,6 +388,52 @@ test('adding an asset is idempotent, leaves the timeline unchanged, and the edit
     );
   }));
 
+test('a graphic kept as a template has files of its own each time it is used, and is made again from one of them without changing the others', async () =>
+  fixture(async ({ call, saved }) => {
+    const { project } = await call('projects', 'POST', { name: 'Templates' });
+    const film = (clips) => writeFile(join(project.path, 'film.html'), `<meta name="viewport" content="width=640, height=360"><section>${clips}</section>`);
+    const page = (ink) => `<!doctype html><link rel="stylesheet" href="look.css"><style>:root{--ink:${ink}}</style><p>Hi</p><script>window.film={duration:2,frame(){}}</script>`;
+    await mkdir(join(project.path, 'graphics'));
+    await writeFile(join(project.path, 'graphics/word.html'), page('red'));
+    await writeFile(join(project.path, 'graphics/look.css'), 'p{margin:0}');
+    await film('<iframe id="word" src="graphics/word.html" at="0"></iframe>');
+    const pack = await call('saved/packs', 'POST', { op: 'presets', kind: 'template', name: 'My presets' });
+    const into = `saved/${pack.path.replace(/^saved\//, '')}`;
+    const { paths: [path] } = await call(`projects/${project.id}/saved`, 'POST', { clips: [{ id: 'word', name: 'Word' }], into });
+    const { template } = await call(`saved/template?path=${encodeURIComponent(path)}`);
+    assert.equal(template.name, 'Word');
+    const { packs: [mine] } = await call('saved/packs');
+    assert.deepEqual([mine.graphics, mine.parts], [1, []], 'one of its things, not a folder of them');
+
+    /* put on the timeline by either way there is, and once more */
+    const take = () => call(`projects/${project.id}/saved/take`, 'POST', { path, own: true });
+    const used = [(await call(`projects/${project.id}/library/add`, 'POST', { path, mode: 'copy', own: true })).taken.clip, (await take()).clip, (await take()).clip];
+    const files = used.map((clip) => join(project.path, clip.src));
+    assert.equal(new Set(files).size, 3, 'each has its own');
+    for (const clip of used) assert.equal(clip.attrs['data-template'], template.id);
+    for (const file of files) await lstat(join(file, '../look.css'));
+    await film(used.map((clip, i) => `<iframe id="w${i}" src="${clip.src}" at="${i * 2}" data-template="${template.id}"></iframe>`).join(''));
+    assert.deepEqual((await call(`saved/usage?path=${encodeURIComponent(path)}`)).projects.map((p) => p.uses), [3]);
+
+    /* one of them changed, and the template made again from it, wherever it is by now */
+    await writeFile(files[1], page('blue'));
+    const moved = `${into}/Renamed`;
+    await rename(join(saved, path.slice(6)), join(saved, moved.slice(6)));
+    const again = await call(`projects/${project.id}/saved`, 'POST', { clips: [{ id: 'w1', name: 'Another name', template: template.id }] });
+    assert.deepEqual(again.paths, [moved], 'its name and place are kept');
+    assert.deepEqual((await call(`saved/template?id=${template.id}`)).template, { id: template.id, path: moved, name: 'Renamed' });
+    assert.deepEqual(await readdir(join(saved, moved.slice(6), 'files')), ['look.css', 'word.html'], 'no deeper than it was');
+    assert.deepEqual(await Promise.all(files.map((file) => readFile(file, 'utf8'))), [page('red'), page('blue'), page('red')], 'those in the film stay as they are');
+    const kept = await readdir(process.env.OPENFILM_TRASH_DIR, { recursive: true });
+    assert.ok(kept.some((name) => name.endsWith('word.html')), 'the one before is in the trash');
+    const next = (await call(`projects/${project.id}/saved/take`, 'POST', { path: moved, own: true })).clip;
+    assert.equal(await readFile(join(project.path, next.src), 'utf8'), page('blue'));
+
+    await rm(join(saved, moved.slice(6)), { recursive: true });
+    assert.equal((await call(`saved/template?id=${template.id}`)).template, null);
+    await call(`projects/${project.id}/saved`, 'POST', { clips: [{ id: 'w1', template: template.id }] }, 404);
+  }));
+
 test('OpenFilm\'s own things are taken while the asset library chosen is away: only Saved\'s own need it', async () =>
   fixture(async ({ call, scratch }) => {
     const { project } = await call('projects', 'POST', { name: 'Away test' });

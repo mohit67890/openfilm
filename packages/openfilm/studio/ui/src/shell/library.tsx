@@ -21,6 +21,7 @@ import { useLanguage, useT } from '@/i18n';
 import { hostPanelWidth, workspaceOrigin, type HostPanel } from '@/lib/host';
 import { chat } from '@/studio';
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
+import { useColumnText } from '@/i18n/library-columns';
 import { inOwnPacks, OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
@@ -137,7 +138,9 @@ export function useLibraryShown(projectId: string, of: {
   const libraryView = libraryPlace ? (libraryPlace === 'recent' ? 'recent' : libraryPlace === 'starred' ? 'starred' : libraryPlace.startsWith('collection:') ? libraryPlace : 'all') : '';
   /* a pack of the person's own (lib/own-packs), or one of its parts: every file in its folder */
   const ownPackAt = libraryPlace?.startsWith('ownpack:') ? libraryPlace.slice('ownpack:'.length) : null;
-  const savedRead = useSavedListing(mediaScope !== 'project' && !others, true, ownPackAt ? { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${ownPackAt}`, view: 'all' }
+  /* the motion graphics of all of them (the drawer's GRAPHICS_LINE) */
+  const graphicsOnly = libraryPlace === 'graphics';
+  const savedRead = useSavedListing(mediaScope !== 'project' && !others, true, graphicsOnly ? { base: OWN_PACKS.slice(SAVED.length + 1), view: 'all' } : ownPackAt ? { base: `${OWN_PACKS.slice(SAVED.length + 1)}/${ownPackAt}`, view: 'all' }
     : libraryPlace ? { view: libraryView } : { base: relOf(mediaScope), at: savedDirectory, query: savedQuery });
   const ownPacksAll = useOwnPacks();
   const lang = useLanguage();
@@ -146,9 +149,9 @@ export function useLibraryShown(projectId: string, of: {
   /* As in the full Library, packs have dedicated entries and don't also appear in All files or Recently added. */
   const savedListing = React.useMemo(() => {
     if (!savedRead.ready || ownPackAt || !libraryPlace) return savedRead;
-    const keep = (f: WorkspaceResource) => !inOwnPacks(f.path) && (!smart?.rule || matchesRule(f, savedRead.meta[f.path], smart.rule, starredNow));
+    const keep = (f: WorkspaceResource) => graphicsOnly ? Boolean(f.bundle?.graphic) : !inOwnPacks(f.path) && (!smart?.rule || matchesRule(f, savedRead.meta[f.path], smart.rule, starredNow));
     return { ...savedRead, files: savedRead.files.filter(keep), pages: savedRead.pages.filter(keep) };
-  }, [savedRead, ownPackAt, libraryPlace, smart, starredNow]);
+  }, [savedRead, ownPackAt, graphicsOnly, libraryPlace, smart, starredNow]);
   const savedImport = React.useCallback((files: File[], into: string, onProgress: ImportProgress) => importIntoSaved(files, into, onProgress, t('assets.uploadFailed')), [t]);
   /* the file a workbench was just asked to take in hand (showFile), with what it gave the library then: the media
      pane is told that file is in hand until the workbench says what is. The shell and a workbench are drawn one after
@@ -258,7 +261,8 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   ];
   /* what of the library this film has taken: the Library's files in it, the film's files from it (marked both ways) */
   const film = useProjectAssets(projectId, scopedListing);
-  const kindWord = (file: WorkspaceResource) => file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
+  const columnText = useColumnText();
+  const kindWord = (file: WorkspaceResource) => file.bundle?.graphic ? columnText('graphic') : file.kind === 'mg' ? t('assets.kindPage') : file.name.includes('.') ? file.name.split('.').pop()!.toUpperCase() : '';
   const libraryBadge = (file: WorkspaceResource) => {
     const stars = savedListing.meta[file.path]?.rating ?? 0;
     const said = stars ? `${kindWord(file)} · ${'★'.repeat(stars)}` : kindWord(file);
@@ -266,7 +270,7 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   };
   /* the film's files that came from the Library: said so on their tiles */
   const filmBadge = (file: WorkspaceResource) => film.fromLibrary.has(file.path) ? `${t('assetDrawer.railLibrary')} · ${kindWord(file)}` : undefined;
-  const libraryPlaceName = ownPackName ? ownPackName : libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
+  const libraryPlaceName = ownPackName ? ownPackName : libraryPlace === 'graphics' ? columnText('graphics') : libraryPlace === 'all' ? t('desktopNavigation.libAllFiles') : libraryPlace === 'recent' ? t('desktopNavigation.libRecent') : libraryPlace === 'starred' ? t('desktopNavigation.libStarred')
     : shelf?.collections.find((c) => libraryPlace?.endsWith(`:${c.id}`))?.name;
   const otherProjects = useOtherProjects(projectId, front && (paneOpen ? 'shown' : 'ready'));
   /* another project's files opened (a double click): the asset viewer over the page, among the others of it */

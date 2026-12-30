@@ -914,6 +914,7 @@
     "stepSpeedMany": "複数のクリップの速度を変更",
     "stepSplit": "{clip} を分割",
     "stepStyle": "スタイル",
+    "stepTemplate": "テンプレートに関連付け",
     "stepTrackDelete": "トラックを削除",
     "stepTrackFlag": "トラックの切り替え",
     "stepTrackOrder": "トラックの順序",

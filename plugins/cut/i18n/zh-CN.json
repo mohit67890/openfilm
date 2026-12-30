@@ -915,6 +915,7 @@
     "stepSpeedMany": "改了多个片段的速度",
     "stepSplit": "分割 {clip}",
     "stepStyle": "样式",
+    "stepTemplate": "关联到模板",
     "stepTrackDelete": "删除轨道",
     "stepTrackFlag": "轨道开关",
     "stepTrackOrder": "轨道顺序",

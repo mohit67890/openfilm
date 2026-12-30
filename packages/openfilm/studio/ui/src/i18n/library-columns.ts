@@ -11,6 +11,9 @@ const words = {
   by_effect: ['Effect', '效果', '効果', '효과', 'Efecto'],
   by_transition: ['Movement', '方式', '動き', '방식', 'Movimiento'],
   by_filter: ['Tone', '色调', '色調', '색감', 'Tono'],
+  /* the motion graphics among one's own templates, and one of them */
+  graphics: ['Motion graphics', '动态图形', 'モーショングラフィック', '모션 그래픽', 'Gráficos animados'],
+  graphic: ['Motion graphic', '动态图形', 'モーショングラフィック', '모션 그래픽', 'Gráfico animado'],
   packs: ['Packs', '素材包', 'パック', '팩', 'Paquetes'],
   /* at the foot of every one of these columns */
   community: ['Community', '社区', 'コミュニティ', '커뮤니티', 'Comunidad'],

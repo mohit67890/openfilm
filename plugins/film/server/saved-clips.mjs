@@ -6,16 +6,18 @@
  * get names free there; a clip of another project brought in with what it loads. What a clip needs is read as the film
  * would read it (closure.mjs), from a film holding that clip alone.
  */
-import { posix, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { posix, join, relative, sep } from 'node:path';
 import { animationsOf, withAnimations } from '../lib/clip-motion.mjs';
 import { FILM_FILE, filmHtml, isAudioRepair, mapClipSources } from '../lib/film-doc.mjs';
 import { clipKind } from 'openfilm/kernel/media-kind';
+import { outerProject } from 'openfilm/kernel/project-folder';
 import { STUDIO_STATE, filmClosure, folderView } from './closure.mjs';
 import { compoundFolder, playedBy, srcOutOf } from './compound.mjs';
 import { readProjectFilm } from './film.mjs';
 import { readPartFilm } from './parts.mjs';
 import { cleanName } from 'openfilm/kernel/server/files';
-import { LIBRARY, SavedError, bundleSizes, copyIn, keepBundle, libraryRel, placeName } from 'openfilm/kernel/server/saved';
+import { LIBRARY, SavedError, TEMPLATE_ATTR, bundleSizes, copyIn, isGraphic, keepBundle, libraryRel, placeName } from 'openfilm/kernel/server/saved';
 
 /** @typedef {import('openfilm/kernel/server/saved').SaveOptions} SaveOptions */
 
@@ -96,10 +98,27 @@ export async function saveClip(root, clipId, o = {}) {
     delete clip.attrs['data-link'];
     if (!Object.keys(clip.attrs).length) delete clip.attrs;
   }
-  const files = await clipFiles(root, clip);
-  if (!files.includes(clip.src)) throw new SavedError('That clip’s file is not in the project.', 409);
+  const graphic = isGraphic(clip.src);
+  if (graphic && clip.attrs) {
+    delete clip.attrs[TEMPLATE_ATTR];
+    if (!Object.keys(clip.attrs).length) delete clip.attrs;
+  }
+  /* a graphic is read from the whole project (a timeline's may be the project's own, or load what is), and kept by where
+     its files are to each other, not by the folders they lie in here: a template taken, changed and kept again would
+     otherwise be a few folders deeper each time */
+  let from = graphic ? outerProject(root) : root;
+  let src = posix.join(relative(from, root).split(sep).join('/'), clip.src);
+  let files = await clipFiles(from, { ...clip, src });
+  if (!files.includes(src)) throw new SavedError('That clip’s file is not in the project.', 409);
+  if (graphic) {
+    const folder = files.map((file) => posix.dirname(file).split('/')).reduce((a, b) => a.slice(0, a.findIndex((part, i) => part !== b[i]) >>> 0)).join('/');
+    if (folder && folder !== '.') {
+      from = join(from, folder);
+      [src, ...files] = [src, ...files].map((file) => file.slice(folder.length + 1));
+    }
+  }
   const name = o.name?.trim() || clip.src.split('/').pop()?.replace(/\.[^.]+$/, '') || clipId;
-  return keepBundle(root, files, { kind: 'clip', clip, ...keptKeyframes(value, [clip]), ...bundleSizes(o) }, name, libraryRel(o.into ?? LIBRARY), o.poster ? () => /** @type {NonNullable<typeof o.poster>} */ (o.poster)(clip) : null);
+  return keepBundle(from, files, { kind: 'clip', ...(graphic ? { id: randomUUID() } : {}), clip: { ...clip, src }, ...keptKeyframes(value, [clip]), ...bundleSizes(o) }, name, libraryRel(o.into ?? LIBRARY), o.poster ? () => /** @type {NonNullable<typeof o.poster>} */ (o.poster)(clip) : null);
 }
 
 /**

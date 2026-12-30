@@ -47,7 +47,8 @@ export interface WorkspaceResource {
 }
 
 /**
- * What a bundle of Saved is: a clip, a group of `count` clips, or a page; `props`: a component, the properties it offers.
+ * What a bundle of Saved is: a clip, a group of `count` clips, or a page; `props`: a component, the properties it offers;
+ * `graphic`: a motion graphic of the person's own, or nothing but those.
  * A page, or a clip of one: `page`, where its page is in the library (from its top); a clip's `size` (what its page is
  * laid out at) and `overrides` (the changes made in it), so it plays as the film had it. A clip of a sound, a video or
  * a picture: `file`, its file (a `saved/` path), heard, played and pictured as the file itself.
@@ -56,6 +57,7 @@ export interface SavedBundle {
   kind: 'clip' | 'group' | 'page';
   count?: number;
   props?: number;
+  graphic?: true;
   page?: string;
   file?: string;
   size?: { w: number; h: number };
@@ -239,6 +241,7 @@ export function mediaListingOf(
           kind: f.saved.kind,
           ...(f.saved.count ? { count: f.saved.count } : {}),
           ...(f.saved.props ? { props: f.saved.props } : {}),
+          ...(f.saved.graphic ? { graphic: true as const } : {}),
           ...(f.saved.page ? { page: f.saved.page } : {}),
           ...(f.saved.file ? { file: f.saved.file } : {}),
           ...(f.saved.size ? { size: f.saved.size } : {}),

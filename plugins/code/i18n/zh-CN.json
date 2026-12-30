@@ -41,5 +41,14 @@
   "partsPlaying": "停止播放后，图形中的文字和图片会显示在这里。",
   "partsLost": "找不到图形中的文字和图片。仍可在代码中修改。",
   "partsComing": "正在查找图形中的文字和图片…",
-  "saveFirst": "代码有未保存的更改：请先在「图形」标签中保存"
+  "saveFirst": "代码有未保存的更改：请先在「图形」标签中保存",
+  "template": "存为模板",
+  "templateNew": "另存为新模板",
+  "templateUpdate": "更新模板",
+  "templateOf": "来自模板「{name}」",
+  "templateNone": "存下这个图形，可在任何影片中再次使用",
+  "templateSaved": "「{name}」已存到我的模板",
+  "templateUpdated": "「{name}」已更新，之前的版本在废纸篓里",
+  "templateShow": "查看",
+  "templateHeld": "代码有未保存的更改：请先保存"
 }

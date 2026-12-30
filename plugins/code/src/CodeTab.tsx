@@ -11,6 +11,7 @@ import { DraftPreview } from './DraftPreview';
 import { useGraphic } from './graphic';
 import { pathOf, type Problem } from './draft';
 import type { OpenFile } from './open-file';
+import { TemplateBar } from './TemplateBar';
 import styles from './CodeTab.module.css';
 
 type Props = { editor: typeof cut; now: CutState };
@@ -220,6 +221,7 @@ function Code({ editor, now, path, large, enlarge }: Props & { path: string; lar
         ) : null}
         <div ref={host} className={styles.code} hidden={!inCode} data-studio-host-panel="" data-code-editor="" />
       </div>
+      {large || !clip ? null : <TemplateBar {...{ editor, now, clip }} span={now.clips[0]!} held={!file || unsaved || Boolean(file.saving || file.theirs)} />}
     </>
   );
 }

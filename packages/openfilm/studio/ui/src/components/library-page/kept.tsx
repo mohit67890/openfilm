@@ -6,6 +6,7 @@
 import * as React from 'react';
 import { Blocks, Pause, Play } from 'lucide-react';
 import { lookup, useLanguage, useT } from '@/i18n';
+import { useColumnText } from '@/i18n/library-columns';
 import { materialWords, type Material } from '@/i18n/materials';
 import { subjectWord } from '@/i18n/subject-pages';
 import type { LibraryItem } from '@/lib/library';
@@ -45,7 +46,8 @@ const Kept = React.memo(function Kept({ thing, words }: { thing: Own; words?: st
   const name = bareName(thing.name);
   const clips = file.bundle?.count ?? 0;
   const look = ownLookKind(file);
-  const small = [clips > 1 ? fillIn(lookup('libraryPage.keptClips'), { n: clips }) : '', file.durationMs ? clock(file.durationMs) : ''].filter(Boolean).join(' · ');
+  const column = useColumnText();
+  const small = [file.bundle?.graphic ? column('graphic') : '', clips > 1 ? fillIn(lookup('libraryPage.keptClips'), { n: clips }) : '', file.durationMs ? clock(file.durationMs) : ''].filter(Boolean).join(' · ');
   return (
     <div ref={ref} className={css.tile} data-thing={thing.key} data-picked={picked || undefined} role="button" tabIndex={0} draggable aria-pressed={picked} aria-label={name}
       onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}

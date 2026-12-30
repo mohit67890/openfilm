@@ -43,6 +43,13 @@
 .along { margin: -4px 0 2px calc(var(--in-name) + 12px); color: var(--in-faint); line-height: 16px; }
 .fixed { display: flex; align-items: center; height: 28px; padding-left: 3px; color: var(--in-faint); font-variant-numeric: tabular-nums; }
 
+.template { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--in-line); }
+.template > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.template p { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; color: var(--in-muted); line-height: 18px; }
+.template p svg { flex: none; }
+.template p button { flex: none; color: var(--text); text-decoration: underline; text-underline-offset: 2px; outline: none; }
+.template p button:hover, .template p button:focus-visible { color: var(--accent); }
+
 .tab:modal { position: fixed; inset: 44px 20px 20px; display: grid; grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); width: auto; height: auto; overflow: hidden; border: 1px solid var(--in-line); border-radius: 12px; background: var(--bg-panel); box-shadow: 0 20px 60px rgba(0, 0, 0, .4); }
 .tab::backdrop { background: rgba(0, 0, 0, .45); }
 .tab:modal .head { grid-area: 1 / 1 / 2 / 3; }

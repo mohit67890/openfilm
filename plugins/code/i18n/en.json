@@ -41,5 +41,14 @@
   "partsPlaying": "Stop the film to see the graphic’s words and pictures here.",
   "partsLost": "The graphic’s words and pictures could not be found. Its code can still be changed in Code.",
   "partsComing": "Looking for the graphic’s words and pictures…",
-  "saveFirst": "Its code has changes that are not saved: save them first, in the Graphic tab"
+  "saveFirst": "Its code has changes that are not saved: save them first, in the Graphic tab",
+  "template": "Save as template",
+  "templateNew": "Save as new",
+  "templateUpdate": "Update template",
+  "templateOf": "From the template “{name}”",
+  "templateNone": "Keep this graphic to use again in any film",
+  "templateSaved": "“{name}” is saved in My templates",
+  "templateUpdated": "“{name}” is up to date. The version before is in the Trash.",
+  "templateShow": "Show",
+  "templateHeld": "Its code has changes that are not saved: save them first"
 }

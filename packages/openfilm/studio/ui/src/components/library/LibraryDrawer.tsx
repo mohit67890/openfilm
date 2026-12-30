@@ -10,7 +10,7 @@ import type { Revealed } from '@/lib/library-reveal';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useSideways } from '@/lib/sideways';
-import { ArrowUpRight, AudioLines, BookmarkPlus, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Folder, HardDrive, Info, RotateCcw, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, AudioLines, Blocks, BookmarkPlus, ChevronDown, ChevronsLeft, ChevronsRight, FolderOpen, Package, Pencil, Plus, Search, Star, Trash2, Upload, X, Folder, HardDrive, Info, RotateCcw, type LucideIcon } from 'lucide-react';
 import { LibraryIcon } from '../LibraryIcon';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
@@ -26,6 +26,7 @@ import {
 import { openPlugins } from '@/lib/plugins-window';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
+import { useColumnText } from '@/i18n/library-columns';
 import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks, ownPacksKnown } from '@/lib/own-packs';
 import { COMMUNITY_ICON as Community, FEATURE_KINDS } from '../feature-kinds';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -76,6 +77,8 @@ const kindsOf = (cat: Category): readonly ResourceKind[] | null =>
 
 /* a pack of the person's own as a line (lib/own-packs): `library:ownpack:<pack>[/<part>]` */
 const OWN_LINE = 'library:ownpack:';
+/* of one's own templates, the motion graphics, whatever pack each is in */
+const GRAPHICS_LINE = 'library:graphics';
 /** A key the shelf keeps for a pack of one's own (its names are any words): a short sum of its name. */
 const orderId = (id: string) => { let h = 5381; for (const ch of id) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0; return h.toString(36); };
 
@@ -539,11 +542,13 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
   /* the person's own packs of this kind (lib/own-packs): each a line, its parts (its folders) lines under it; the media
      pane shows what one holds (shell/library's `library:ownpack:<pack>[/<part>]`) */
   const ownAll = useOwnPacks(cat);
+  const columnText = useColumnText();
   /* the pack the text's presets of clips are kept in (lib/own-packs presetsPack) is shown in 个人预设, no line of its own */
   const ownOfKind = React.useMemo(() => (cat === 'text' ? ownAll.filter((p) => !p.presets) : ownAll), [cat, ownAll]);
   const minePacks: Line[] = ownOfKind.map((pack): Line => ({ key: `${OWN_LINE}${pack.id}`, kind: 'view', name: packTitle(pack, lang), icon: Package }));
   const partLines: Line[] = ownOfKind.flatMap((pack) => pack.parts.map((part): Line => ({ key: `${OWN_LINE}${pack.id}/${part}`, kind: 'view', name: part })));
-  const lines = [...head, ...minePacks, ...partLines, ...movable];
+  const graphicsLine: Line[] = cat === 'template' && ownOfKind.some((pack) => pack.graphics) ? [{ key: GRAPHICS_LINE, kind: 'view', name: columnText('graphics'), icon: Blocks }] : [];
+  const lines = [...head, ...minePacks, ...partLines, ...graphicsLine, ...movable];
   /* the parts a pack names (its 二级: pack.json's optional sections, each its things), by its line */
   type Part = { id: string; name: string; items: string[] };
   const partsOf = (line: Line): Part[] => {
@@ -780,6 +785,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ...head.filter((l) => l.kind === 'project' || l.kind === 'new').map(ofLine),
     { ...railPick(STARRED), name: t('assetDrawer.favorites') },
     ...(generationCategory ? [generationNode] : []),
+    ...graphicsLine.map(ofLine),
   ];
   /* the packs, every one a line however it came (OpenFilm's, others' from the Community, the person's own), in the
      order the person dragged them to (OpenFilm's, others', their own until then); kept by a key the shelf keeps */
@@ -1158,7 +1164,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-studio-host-panel={ownShown ? undefined : ''}>
           {group === GENERATE && generationCategory && actions.generation ? (
             <GenerationPane key={generationCategory} category={generationCategory} actions={actions.generation} />
-          ) : ownShown ? <>{chipRow}{mediaScope === current.key && media(current.key.startsWith(OWN_LINE) ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
+          ) : ownShown ? <>{chipRow}{mediaScope === current.key && media(current.key.startsWith(OWN_LINE) || current.key === GRAPHICS_LINE ? null : kindsOf(cat))}</> : cat === 'captions' ? (captions && CaptionsPane ? <CaptionsPane actions={captions} source={group} /> : null)
             : cat === 'cover' || cat === 'coverPicture' ? (covers && CoversPane ? <CoversPane actions={covers} category={cat === 'cover' ? 'cover' : 'coverPicture'} line={group} /> : null)
             : (
             <>

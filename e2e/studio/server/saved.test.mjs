@@ -83,7 +83,7 @@ test('the library lists files of any kind and folders as a project\'s media, a b
   assert.deepEqual(files.map((f) => [f.path, f.kind]), [['saved/Logos/acme.svg', 'image'], ['saved/Logos/Lower third', 'page'], ['saved/notes.pdf', 'other']]);
   /* its page where the library has it, laid out and changed as its clip had it: the viewer plays it as the film did */
   assert.deepEqual(files[1].saved, {
-    kind: 'clip', props: 1, durationMs: 2000, w: 400, h: 200, page: 'Logos/Lower third/files/pages/title.html',
+    kind: 'clip', props: 1, graphic: true, id: /** @type {any} */ (files[1].saved).id, durationMs: 2000, w: 400, h: 200, page: 'Logos/Lower third/files/pages/title.html',
     size: { w: 1080, h: 1920 }, overrides: [{ at: '#t', text: 'Hello', style: { '--accent': '#00ff00' } }],
   });
   /* a clip of a video or a sound: its file, which the pane plays and pictures (its waveform) as the file itself */

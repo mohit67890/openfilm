@@ -89,8 +89,8 @@ import { createReconnector, missingMedia, reconnect } from './media-reconnect.mj
 import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, checkRoom, clearAppCache, clearProjectCache, lastAutoClean, setAutoClean, storage, storageHint, sweepProjectCopies } from './storage.mjs';
 import { chooseSaved, chooseStorage, replaceSaved } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
-import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, takeSaved } from './saved.mjs';
-import { editOwnPack, ownPacks } from './own-packs.mjs';
+import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, savedGraphic, takeSaved } from './saved.mjs';
+import { editOwnPack, ownPacks, templateOf, updateTemplate } from './own-packs.mjs';
 import { sourceLine, addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, moveAssets, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetAssets, forgetLibraryPath, savedStarKey, starredListing, starredPaths, usesChanged, leaveOut } from './asset-library.mjs';
 import { libraryTidy } from './library-looks.mjs';
 import { librarySorted } from './library-sort.mjs';
@@ -974,6 +974,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (sub === 'usage' && req.method === 'GET') return json(res, 200, await assetUsage(at));
       /* what is behind a link, and keeping it (web-finds.mjs) */
       if (sub.startsWith('web/')) return webRoute(req, res, sub.slice(4), url, { lib, landed: nowIn });
+      /* the template of a graphic, by its id or its place: { template } (null: it is not there) */
+      if (sub === 'template' && req.method === 'GET') return json(res, 200, { template: await savedCall(() => templateOf({ id: url.searchParams.get('id'), path: at })) });
       /* the person's own packs (own-packs.mjs): every one, one made or renamed */
       if (sub === 'packs' && req.method === 'GET') return json(res, 200, await ownPacks());
       if (sub === 'packs' && req.method === 'POST') return json(res, 200, await editOwnPack(await readJson(req)));
@@ -2665,9 +2667,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         const out = [];
         const clips = asked(body.clips), groups = asked(body.groups);
         if ((clips.length && !saving?.clip) || (groups.length && !saving?.group)) throw new SavedError('Nothing here saves clips: turn on the plugin that plays them.', 409);
-        for (const c of /** @type {{ id?: unknown, name?: string, durationMs?: number, w?: number, h?: number }[]} */ (clips)) {
+        for (const c of /** @type {{ id?: unknown, name?: string, durationMs?: number, w?: number, h?: number, template?: unknown }[]} */ (clips)) {
           const ms = typeof c.durationMs === 'number' && c.durationMs > 0 ? c.durationMs : 0;
-          out.push(await saving?.clip?.(project.path, String(c.id ?? ''), { ...c, into, poster: (/** @type {any} */ clip) => clipPoster(project.path, base, clip, ms) }));
+          const save = (/** @type {{ into?: string, name?: string }} */ where = {}) => saving?.clip?.(project.path, String(c.id ?? ''), { ...c, into, ...where, poster: (/** @type {any} */ clip) => clipPoster(project.path, base, clip, ms) });
+          /* `template`: a graphic's template made again from the clip, in its place */
+          out.push(typeof c.template === 'string' ? await updateTemplate(c.template, save) : await save());
         }
         for (const g of /** @type {{ ids?: unknown, name?: string, durationMs?: number, w?: number, h?: number }[]} */ (groups)) {
           const ids = Array.isArray(g.ids) ? g.ids.filter((id) => typeof id === 'string').slice(0, 200) : [];
@@ -2695,8 +2699,11 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, await savedCall(async () => await existingLibraryAsset(project.path, from) ?? await tryOut(project.path, from)));
     }
     if (rest === 'saved/take' && req.method === 'POST') {
-      const { path: from } = /** @type {{ path?: unknown }} */ (await readJson(req) ?? {});
-      const taken = await savedCall(async () => await existingLibraryAsset(project.path, from) ?? await takeSaved(project.path, from));
+      const { path: from, own } = /** @type {{ path?: unknown, own?: unknown }} */ (await readJson(req) ?? {});
+      const taken = await savedCall(async () => {
+        const apart = own === true && await savedGraphic(from);
+        return (apart ? null : await existingLibraryAsset(project.path, from)) ?? await takeSaved(project.path, from, { own: apart });
+      });
       if ('path' in taken) { await carryMade(project.path, taken.path); await addCredits(project.path, await sourceLine(from, taken.path)); }
       return json(res, 200, taken);
     }
@@ -2716,8 +2723,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       return json(res, 200, { path });
     }
     if (rest === 'library/add' && req.method === 'POST') {
-      const { path: source, mode, as } = await readJson(req) ?? {};
-      const binding = await savedCall(() => addLibraryAsset(project.path, source, mode, as));
+      const { path: source, mode, as, own } = await readJson(req) ?? {};
+      const binding = await savedCall(() => addLibraryAsset(project.path, source, mode, as, own === true));
       if ('path' in binding.taken) {
         await addCredits(project.path, await sourceLine(source, binding.taken.path));
         await carryMade(project.path, binding.taken.path);

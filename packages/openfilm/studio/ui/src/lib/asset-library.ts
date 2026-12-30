@@ -19,9 +19,9 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 }
 
 export const assetLibrary = {
-  /** `as`: a sound put in as the film's music, or as an effect */
-  add: (projectId: string, path: string, mode: 'copy' | 'link', as?: 'music' | 'sfx') =>
-    call<{ taken: Awaited<ReturnType<typeof api.takeSaved>> }>(`/api/projects/${encodeURIComponent(projectId)}/library/add`, 'POST', { path, mode, ...(as ? { as } : {}) }),
+  /** `as`: a sound put in as the film's music, or as an effect; `own`: a motion graphic with files of its own */
+  add: (projectId: string, path: string, mode: 'copy' | 'link', as?: 'music' | 'sfx', own?: boolean) =>
+    call<{ taken: Awaited<ReturnType<typeof api.takeSaved>> }>(`/api/projects/${encodeURIComponent(projectId)}/library/add`, 'POST', { path, mode, ...(as ? { as } : {}), ...(own ? { own } : {}) }),
   usage: (path: string) =>
     call<{ projects: AssetUse[] }>(`/api/saved/usage?path=${encodeURIComponent(path)}`).then(
       (result) => result.projects,

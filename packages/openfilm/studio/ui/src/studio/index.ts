@@ -100,15 +100,18 @@ export interface Project {
   removeFile(path: string): Promise<void>;
   /** A file of another project (`from`, its id) brought into this one; resolves with where it landed. */
   fileFrom(from: string, path: string): Promise<string>;
-  /** A thing of Saved (its `saved/` path) used here: a file imported (its place), or a bundle's files brought in. */
-  takeSaved(path: string): ReturnType<typeof api.takeSaved>;
+  /**
+   * A thing of Saved (its `saved/` path) used here: a file imported (its place), or a bundle's files brought in. `own`: put
+   * in the film, where a motion graphic gets files of its own each time, so a change to one is in that one alone.
+   */
+  takeSaved(path: string, how?: { own?: boolean }): ReturnType<typeof api.takeSaved>;
   /** The same thing ready to be shown in this project's film before it goes in; nothing of the project changes. */
   tryOut(path: string): ReturnType<typeof api.tryOut>;
   /**
    * A file of the Library used here as `takeSaved` uses one, and noted there as in this film (`link`: kept where it is,
    * on another disk; `as`: a sound that is the film's music, or an effect).
    */
-  bringSaved(path: string, how?: { link?: boolean | undefined; as?: 'music' | 'sfx' | undefined }): Promise<Awaited<ReturnType<typeof api.takeSaved>>>;
+  bringSaved(path: string, how?: { link?: boolean | undefined; as?: 'music' | 'sfx' | undefined; own?: boolean }): Promise<Awaited<ReturnType<typeof api.takeSaved>>>;
   /**
    * Its clips (by id), clips together (a group; `whole`: to go in as one where taken, a preset) or files put in Saved,
    * `into` a place of it (a `saved/` path); resolves with where each landed. Every place showing Saved reads it again.
@@ -177,10 +180,10 @@ export function project(id: string): Project {
     showFile: (path) => { frameOf(id)?.showFile(path, true); },
     removeFile: async (path) => { await api.removeFile(id, path); },
     fileFrom: (from, path) => api.fromProject(id, from, path),
-    takeSaved: (path) => api.takeSaved(id, path),
+    takeSaved: (path, how) => api.takeSaved(id, path, how?.own),
     tryOut: (path) => api.tryOut(id, path),
     bringSaved: async (path, how = {}) => {
-      const { taken } = await assetLibrary.add(id, path, how.link ? 'link' : 'copy', how.as) as { taken: Awaited<ReturnType<typeof api.takeSaved>> };
+      const { taken } = await assetLibrary.add(id, path, how.link ? 'link' : 'copy', how.as, how.own) as { taken: Awaited<ReturnType<typeof api.takeSaved>> };
       markUsed([path], id, true);
       return taken;
     },
@@ -461,7 +464,7 @@ connectPartTabs({
 export { pageInFront } from '@/lib/page-front';
 export { historyMoved } from '@/lib/project-history';
 export { savedSources } from '@/lib/saved';
-export { presetsPack } from '@/lib/own-packs';
+export { presetsPack, templateOf, type GraphicTemplate } from '@/lib/own-packs';
 export { revealInLibrary } from '@/lib/library-reveal';
 export { speakWords, type WordsToSpeak } from '@/lib/speak-words';
 export { saveToEntry, useLibraryPlaces } from '@/lib/library-places';

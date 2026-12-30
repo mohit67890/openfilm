@@ -2713,7 +2713,17 @@ test('beside the subjects stand one\'s own by name, one with several looks unfol
 });
 
 test('beside a material stand one\'s own, the parts it is looked for by with how many are in each, and at the foot what adds and the Community; one pressed is the page, what was looked for is let go of', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, said }) => {
+  /* two templates kept from films: a graphic, and a shot */
+  const before = async (at) => {
+    const pack = at('saved/OpenFilm Packs/My presets');
+    for (const [name, src, text] of [['Price', 'price.html', '<!doctype html><p>12</p>'], ['Shot', 'shot.mp4', '']]) {
+      await mkdir(join(pack, name, 'files'), { recursive: true });
+      await writeFile(join(pack, name, 'files', src), text);
+      await writeFile(join(pack, name, 'saved.json'), JSON.stringify({ version: 1, kind: 'clip', clip: { src } }));
+    }
+    await writeFile(join(pack, '.pack.json'), JSON.stringify({ version: 1, kind: 'template', name: { en: 'My presets' }, presets: true }));
+  };
+  await withLibrary({ before }, async ({ page, said }) => {
     await openCategory(page, 'music');
     const column = page.locator('[data-library-column="music"]');
     const things = page.locator('[data-library-body] [data-thing]');
@@ -2742,6 +2752,15 @@ test('beside a material stand one\'s own, the parts it is looked for by with how
     await openCategory(page, 'text');
     await page.locator('[data-library-column="text"] [data-place="caption"]').waitFor();
     assert.equal(await column.count(), 0);
+    /* of one's own templates, the motion graphics: said on each, and alone at a press */
+    await openCategory(page, 'template');
+    await place(page, 'mine').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 2);
+    assert.deepEqual((await things.allInnerTexts()).filter((words) => words.includes('Motion graphic')).length, 1);
+    await place(page, 'mine:graphics').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 1);
+    assert.match(await things.first().innerText(), /Price/);
+    await page.locator('[data-place="mine:graphics"][aria-selected="true"][data-n="1"]').waitFor();
   });
 });
 

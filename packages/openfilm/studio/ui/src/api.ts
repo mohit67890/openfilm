@@ -403,14 +403,14 @@ export const api = {
   /** the provider's own page for its balance, opened in the person's browser */
   openBilling: (providerId: string) => call<Record<string, never>>(`providers/${encodeURIComponent(providerId)}/billing`, { method: 'POST' }),
   /** clips (by id), clips together (a group) and files (by path) of a project put in Saved (studio/server/saved.mjs):
-      each one's place there */
-  save: (id: string, what: { clips?: SavedAsk[]; groups?: Array<SavedAsk & { ids: string[]; whole?: boolean }>; files?: Array<SavedAsk & { path: string }>; into?: string }) => (
+      each one's place there; `template`: a graphic's template (its id) made again from the clip, in its place */
+  save: (id: string, what: { clips?: Array<SavedAsk & { template?: string }>; groups?: Array<SavedAsk & { ids: string[]; whole?: boolean }>; files?: Array<SavedAsk & { path: string }>; into?: string }) => (
     call<{ paths: string[] }>(`${p(id)}/saved`, { method: 'POST', json: what }).then((r) => r.paths)
   ),
   /** a thing of Saved (its `saved/` path) used in the project: a file imported (its place), or a bundle's files brought in
       and the clip, a group's clips (`whole`: saved to go in as one, a preset) or the page to put on the timeline */
-  takeSaved: (id: string, path: string) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string>; whole?: boolean } | { path: string }>(
-    `${p(id)}/saved/take`, { method: 'POST', json: { path } },
+  takeSaved: (id: string, path: string, own = false) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string>; whole?: boolean } | { path: string }>(
+    `${p(id)}/saved/take`, { method: 'POST', json: { path, ...(own ? { own } : {}) } },
   ),
   /** the same thing ready to be shown in the project's film, which stays as it is (studio/server/tried.mjs): what `takeSaved`
       would give, its files served from the project's address without being in the project */

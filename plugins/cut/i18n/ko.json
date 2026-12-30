@@ -914,6 +914,7 @@
     "stepSpeedMany": "여러 클립 속도 변경",
     "stepSplit": "{clip} 분할",
     "stepStyle": "스타일",
+    "stepTemplate": "템플릿에 연결",
     "stepTrackDelete": "트랙 삭제",
     "stepTrackFlag": "트랙 전환",
     "stepTrackOrder": "트랙 순서",

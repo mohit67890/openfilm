@@ -9,11 +9,13 @@
  * Its files are put there, renamed, moved and taken away as any of the library's (saved.mjs); this file makes one, says
  * what each is, and renames one.
  */
-import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { writeAtomic } from './atomic.mjs';
+import { trashFile } from './files.mjs';
 import { HttpError } from './http.mjs';
-import { libraryRoot } from './saved.mjs';
+import { LIBRARY, SavedError, libraryRel, libraryRoot, listLibrary } from './saved.mjs';
 
 /** The folder of the library the packs are in. */
 export const PACKS = 'OpenFilm Packs';
@@ -86,13 +88,16 @@ export async function ownPacks() {
     const meta = await readMeta(dir);
     if (!meta) continue;
     const files = await filesUnder(dir, meta.kind === 'text');
-    const parts = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort((a, b) => a.localeCompare(b));
+    /* a folder in it is a part it names, but for a clip kept there, which is one of its things */
+    const parts = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.') && !existsSync(join(dir, e.name, 'saved.json'))).map((e) => e.name).sort((a, b) => a.localeCompare(b));
     const at = `saved/${PACKS}/${entry.name}`;
     const shared = Object.entries(await sharedIn(dir, parts));
+    const graphics = meta.kind === 'template' ? (await listLibrary({ at, recursive: true })).files.filter((file) => /** @type {{ graphic?: true } | undefined} */ (file.saved)?.graphic).length : 0;
     packs.push({
       id: entry.name, path: at, name: meta.name ?? {}, about: meta.about ?? '', kind: OWN_KINDS.includes(meta.kind) ? meta.kind : 'media',
       version: Number(meta.version) || 1, count: files.length, cover: coverOf(files, at), parts, createdAt: meta.createdAt ?? '',
       ...(meta.presets === true ? { presets: true } : {}),
+      ...(graphics ? { graphics } : {}),
       ...(shared.length ? { shared: Object.fromEntries(shared.map(([file, name]) => [`${at}/${file}`, name])) } : {}),
     });
   }
@@ -149,4 +154,35 @@ export async function editOwnPack(/** @type {unknown} */ body) {
     return { id: String(id) };
   }
   throw new HttpError(400, 'Say what to do with the pack.');
+}
+
+/**
+ * The template of a graphic in one's own packs, by its `id` (kept as it is renamed and moved among them) or by where it
+ * is (`path`); null: it is not there any more, or is none.
+ * @param {{ id?: string | null, path?: string | null }} of @returns {Promise<{ id: string, path: string, name: string } | null>}
+ */
+export async function templateOf({ id, path }) {
+  if (!id && !path) return null;
+  const { files } = await listLibrary({ at: `${LIBRARY}/${PACKS}`, recursive: true });
+  const found = files.find((file) => { const saved = /** @type {{ id?: string } | undefined} */ (file.saved); return saved?.id && (id ? saved.id === id : file.path === path); });
+  return found ? { id: /** @type {{ id: string }} */ (found.saved).id, path: found.path, name: /** @type {string} */ (found.path.split('/').at(-1)) } : null;
+}
+
+/**
+ * A graphic's template made again from a clip, its name, place and id kept. `save` keeps the clip as a new thing beside
+ * it; only once that is whole does the one before go to the system's trash and the new one take its name.
+ * @param {string} id @param {(where: { into: string, name: string }) => Promise<string>} save @returns {Promise<string>}
+ */
+export async function updateTemplate(id, save) {
+  const had = await templateOf({ id });
+  if (!had) throw new SavedError('That template is not in your library any more.', 404);
+  const lib = await libraryRoot(), rel = libraryRel(had.path);
+  const made = join(lib, libraryRel(await save({ into: dirname(had.path), name: had.name })));
+  try {
+    const about = join(made, 'saved.json');
+    await writeAtomic(about, `${JSON.stringify({ ...JSON.parse(await readFile(about, 'utf8')), id }, null, 2)}\n`);
+    await trashFile(lib, rel);
+  } catch (error) { await rm(made, { recursive: true, force: true }); throw error; }
+  await rename(made, join(lib, rel));
+  return had.path;
 }

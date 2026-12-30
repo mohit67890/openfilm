@@ -150,7 +150,7 @@ export async function bring(thing: HandThing, { projectId, stage, captions, tria
   async function bringFile(file: Extract<HandThing, { of: 'file' }>): Promise<Brought> {
     const as = fileKindOf(file);
     const role = as === 'music' ? 'music' : as === 'sound' ? 'sfx' : undefined;
-    const taken: SavedTaken = !file.saved ? { path: file.path } : trial ? await of.tryOut(file.path) : await of.bringSaved(file.path, { link: file.linked, as: role });
+    const taken: SavedTaken = !file.saved ? { path: file.path } : trial ? await of.tryOut(file.path) : await of.bringSaved(file.path, { link: file.linked, as: role, own: true });
     const ms = lengthOfHand(file);
     if ('clip' in taken) return { kind: as, keyframes: taken.keyframes, clip: taken.clip as NewClip };
     if ('clips' in taken) {

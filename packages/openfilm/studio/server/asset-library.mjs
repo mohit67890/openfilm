@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readlink, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
-import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } from './saved.mjs';
+import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, savedGraphic, takeSaved } from './saved.mjs';
 import { PACKS } from './own-packs.mjs';
 import { kindOf, readable, relink } from './files.mjs';
 import { readStore, writeAtomic } from './atomic.mjs';
@@ -749,12 +749,14 @@ export async function sourceLine(path, landed) {
   return from?.credit && from.license ? [{ of: /** @type {string} */ (landed), says: [`${from.credit}.`, from.page, /^https?:/.test(from.license) ? from.license : ''].filter(Boolean).join(' ') }] : [];
 }
 /** Add files and reusable bundles without inserting any timeline clips. Repeat additions reuse the project binding; `as`:
- * a sound said to be the film's music, or an effect, which one taken before as something else is taken again for. */
+ * a sound said to be the film's music, or an effect, which one taken before as something else is taken again for;
+ * `own`: put on the timeline, where a graphic gets files of its own each time (saved.mjs takeSaved). */
 export async function addLibraryAsset(
   /** @type {string} */ root,
   /** @type {unknown} */ source,
   /** @type {unknown} */ mode,
   /** @type {unknown} */ role = undefined,
+  own = false,
 ) {
   if (typeof source !== 'string' || !source.startsWith('saved/'))
     throw new HttpError(400, 'A file from the personal library.');
@@ -767,8 +769,12 @@ export async function addLibraryAsset(
     if (!meta) throw new HttpError(404, 'Asset not found.');
     const bindings = await bindingsOf(root);
     const existing = bindings.find((binding) => binding.assetId === meta.id);
-    if (existing && await takenPresent(root, existing.taken) && (!as || !('path' in existing.taken) || existing.taken.path.startsWith(`assets/audio/${as}/`))) return existing;
-    const taken = await takeSaved(root, source, { mode, as });
+    const apart = own && await savedGraphic(source);
+    const here = existing && await takenPresent(root, existing.taken) && (!as || !('path' in existing.taken) || existing.taken.path.startsWith(`assets/audio/${as}/`));
+    if (here && !apart) return existing;
+    const taken = await takeSaved(root, source, { mode, as, own: apart });
+    /* one more copy of a graphic: the first stays the project's record of it */
+    if (here) return { ...existing, taken };
     const binding = { assetId: meta.id, source, mode, taken };
     const file = join(root, TOOL_DIR, 'library-assets.json');
     await mkdir(join(root, TOOL_DIR), { recursive: true });
@@ -806,9 +812,11 @@ export async function assetUsage(/** @type {unknown} */ source) {
     if (project.missing) continue;
     const binding = (await bindingsOf(project.path).catch(() => /** @type {Binding[]} */ ([]))).find((b) => b.assetId === meta.id);
     if (!binding) continue;
-    const paths = new Set(takenPaths(binding.taken));
+    /* a graphic's copies are one thing used more than once (saved.mjs ownPlace) */
+    const first = (/** @type {string} */ path) => path.replace(/~\d+(?=\/)/, '');
+    const paths = new Set(takenPaths(binding.taken).map(first));
     /* how many times the project's documents play it (the film's clips: plugin-hooks.mjs played) */
-    const uses = (await playedByPlugins(project.path)).filter((use) => paths.has(use.path)).length;
+    const uses = (await playedByPlugins(project.path)).filter((use) => paths.has(first(use.path))).length;
     projects.push({ id: project.id, name: project.name, uses, mode: binding.mode, present: await takenPresent(project.path, binding.taken) });
   }
   return { projects };

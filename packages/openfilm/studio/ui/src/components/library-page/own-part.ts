@@ -21,6 +21,9 @@ import type { Thing, ThingOf } from './things';
 type Item = ThingOf<'item'>;
 const NONE: readonly Item[] = [];
 const idOf = (thing: Item): string => thing.item.id;
+/** Of one's own templates, only the motion graphics: a part of 'mine', there while one has any. */
+export const GRAPHICS = 'mine:graphics';
+const isGraphic = (thing: Thing): boolean => thing.kind === 'file' && Boolean(thing.file.bundle?.graphic);
 
 export interface OwnPart {
   /** all that is ready-made of it; undefined: not read yet */
@@ -29,6 +32,10 @@ export interface OwnPart {
   own: readonly Thing[]; mine: readonly Thing[];
   /** 'mine', a part of what the Community has, or '' for all of that */
   part: string;
+  /** the button or the row that is lit: `part`, or GRAPHICS, when `mine` holds only those */
+  chip: string;
+  /** all of one's own, and how many motion graphics are among it */
+  whole: number; graphics: number;
 }
 export function useOwnPart(kind: Material): OwnPart {
   const all = useItems()?.[kind];
@@ -38,19 +45,23 @@ export function useOwnPart(kind: Material): OwnPart {
   const looks = useKeptLooks();
   const own = React.useMemo(() => (kind === 'text' && looks.length ? [...looks, ...files] : files), [kind, looks, files]);
   const added = useStarredOf(all ?? NONE, idOf);
-  const mine = React.useMemo(() => [...own, ...added], [own, added]);
+  const whole = React.useMemo(() => [...own, ...added], [own, added]);
+  const graphics = React.useMemo(() => (kind === 'template' ? own.filter(isGraphic) : []), [kind, own]);
   const chosen = partCell.use()[kind];
-  const opens = page && mine.length ? 'mine' : '';
+  const opens = page && whole.length ? 'mine' : '';
   const settled = page && ready && Boolean(all);
   React.useEffect(() => { if (settled && chosen === undefined) showPart(kind, opens, 'page'); }, [settled, chosen, kind, opens]);
-  return { all, own, mine, part: chosen ?? opens };
+  const chip = chosen === GRAPHICS && !graphics.length ? 'mine' : chosen ?? opens;
+  const only = chip === GRAPHICS;
+  return { all, own, mine: only ? graphics : whole, part: only ? 'mine' : chip, chip, whole: whole.length, graphics: graphics.length };
 }
 
 /** Its parts as buttons, where they do not stand in a column beside it; their names are the page's where they do. */
-export function useOwnChips(kind: Material, shelves: readonly Shelf<unknown>[]): Chip[] {
+export function useOwnChips(kind: Material, shelves: readonly Shelf<unknown>[], graphics = 0): Chip[] {
   const t = useT();
   const lang = useLanguage();
   const words = useColumnText();
-  if (useLibraryPlace() === 'film') return partChips(t('libraryPage.everything'), t('libraryPage.mine'), shelves);
-  return [{ id: 'mine', label: materialWords(lang).mine[kind] }, { id: '', label: words('community') }, ...shelves.map(({ id, name }) => ({ id, label: name }))];
+  const among = graphics ? [{ id: GRAPHICS, label: words('graphics') }] : [];
+  if (useLibraryPlace() === 'film') return partChips(t('libraryPage.everything'), t('libraryPage.mine'), shelves).flatMap((chip) => (chip.id === 'mine' ? [chip, ...among] : [chip]));
+  return [{ id: 'mine', label: materialWords(lang).mine[kind] }, ...among, { id: '', label: words('community') }, ...shelves.map(({ id, name }) => ({ id, label: name }))];
 }

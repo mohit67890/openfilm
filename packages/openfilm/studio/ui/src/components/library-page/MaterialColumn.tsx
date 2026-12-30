@@ -3,6 +3,7 @@
  * (a mood for music, a tone for a filter, an occasion for a template). How many there are stands at the end of each.
  */
 import * as React from 'react';
+import { Blocks } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { useColumnText } from '@/i18n/library-columns';
 import { materialWords } from '@/i18n/materials';
@@ -14,7 +15,7 @@ import { Column, ColumnPart, Row } from './Column';
 import { ColumnFoot, COMMUNITY, MINE } from './ColumnFoot';
 import { queryCell } from './desk';
 import { likeCell } from './moments';
-import { useOwnPart } from './own-part';
+import { GRAPHICS, useOwnPart } from './own-part';
 import { showPart, useWithPack } from './parted';
 import { PartMark } from './part-marks';
 import type { ThingOf } from './things';
@@ -27,10 +28,10 @@ export function MaterialColumn({ kind, sought }: { kind: PartedKind; sought: boo
   const lang = useLanguage();
   const words = useColumnText();
   const { at } = useLibrarySpot();
-  const { all, mine, part } = useOwnPart(kind);
+  const { all, part, chip, whole, graphics } = useOwnPart(kind);
   const parts = useWithPack(part, all ?? NONE, React.useMemo(() => shelved(kind, all ?? NONE, (thing) => thing.item, lang), [kind, all, lang]));
   const packs = parts.filter(({ id }) => id.startsWith('pack:')), shelves = parts.filter(({ id }) => !id.startsWith('pack:'));
-  const lit = sought ? null : kind === 'text' && at === CAPTIONS ? CAPTIONS : part || COMMUNITY;
+  const lit = sought ? null : kind === 'text' && at === CAPTIONS ? CAPTIONS : chip || COMMUNITY;
   const box = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [lit]);
   const go = (to: string) => {
@@ -43,7 +44,7 @@ export function MaterialColumn({ kind, sought }: { kind: PartedKind; sought: boo
   const row = (id: string, name: string, mark: React.ReactNode, count?: number) => <Row key={id} at={id} name={name} mark={mark} count={count} lit={id === lit} stop={id === (lit ?? MINE)} asked={false} onGo={() => go(id)} />;
   return (
     <Column of={kind} box={box} label={t(`libraryKinds.${kind}`)} go={go} foot={<ColumnFoot lit={lit} onGo={() => go(COMMUNITY)} />}>
-      <div role="group">{row(MINE, materialWords(lang).mine[kind], <AssetMark name={kind} />, mine.length)}</div>
+      <div role="group">{row(MINE, materialWords(lang).mine[kind], <AssetMark name={kind} />, whole)}{graphics ? row(GRAPHICS, words('graphics'), <Blocks size={16} strokeWidth={1.5} aria-hidden />, graphics) : null}</div>
       {packs.length ? <ColumnPart id="packs" name={words('packs')}>{packs.map(({ id, name, things }) => row(id, name, <PartMark kind={kind} part={id} />, things.length))}</ColumnPart> : null}
       {shelves.length || kind === 'text' ? <ColumnPart id={`by:${kind}`} name={words(`by_${kind}`)}>
         {shelves.map(({ id, name, things }) => row(id, name, <PartMark kind={kind} part={id} />, things.length))}

@@ -193,6 +193,7 @@ function editStepLabel(edits: readonly ClipEdit[], tracks: readonly TimelineTrac
   if (props.has('volume') || props.has('muted')) return 'plugin.cut.history.stepVolume';
   if (props.has('disabled')) return first?.value === true ? 'plugin.cut.history.stepClipsDisabled' : 'plugin.cut.history.stepClipsEnabled';
   if (props.size === 1 && props.has('label')) return 'plugin.cut.history.stepLabel';
+  if (props.size === 1 && props.has('template')) return 'plugin.cut.history.stepTemplate';
   if (first?.prop === 'reverse' && edits.length === 1) {
     const id = tracks.flatMap((tr) => tr.blocks).find((b) => b.loc === first.loc)?.clipId;
     if (id) return clipStep(first.value === true ? 'plugin.cut.history.stepReverse' : 'plugin.cut.history.stepForward', [id]);
@@ -2258,7 +2259,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const textStyle = style?.kind === 'textstyle' ? style : null;
       const from = textStyle ? `${BUILT_IN}/${TEXT_COMPONENT}` : file.saved;
       let taken: SavedTaken;
-      try { taken = await project(projectId).takeSaved(from); } catch (e) { return e instanceof Error ? e.message : String(e); }
+      try { taken = await project(projectId).takeSaved(from, { own: true }); } catch (e) { return e instanceof Error ? e.message : String(e); }
       /* a group: its tracks new ones, where it was dropped */
       if ('clips' in taken && taken.whole) return insertWhole(taken, file.name, plan.at, plan.track);
       if ('clips' in taken) return edit(groupInsertOps(await templateClips(file.saved, taken.clips), plan.at, groupInsertAt(plan.track), editModel(), taken.keyframes), 'plugin.cut.history.stepDrop');
@@ -2383,7 +2384,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    */
   const placeSaved = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean } = {}) => {
     let taken: SavedTaken;
-    try { taken = await project(projectId).takeSaved(file.path); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
+    try { taken = await project(projectId).takeSaved(file.path, { own: true }); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
     if ('path' in taken) {
       const { bundle: _bundle, ...rest } = file;
       await addMedia({ ...rest, path: taken.path }, how);
@@ -3467,7 +3468,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (file.saved) {
       const item = builtInItem(file.saved);
       if (item?.kind === 'group') return t('plugin.cut.editorTools.replaceKind');
-      const taken = await project(projectId).takeSaved(item?.kind === 'textstyle' ? `${BUILT_IN}/${TEXT_COMPONENT}` : file.saved);
+      const taken = await project(projectId).takeSaved(item?.kind === 'textstyle' ? `${BUILT_IN}/${TEXT_COMPONENT}` : file.saved, { own: true });
       if ('clips' in taken) return t('plugin.cut.editorTools.replaceKind');
       source = { ...file, path: 'path' in taken ? taken.path : taken.clip.src };
     }

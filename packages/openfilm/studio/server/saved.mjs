@@ -8,7 +8,8 @@
  *                           h?, keyframes?, whole? }   a clip as the film has it (its place, its look, the changes made in its page, the
  *                           properties it offers; no time, no id), clips saved together (each one's track from the top
  *                           one they had and `at` seconds from the first), or a page of a project with what it loads;
- *                           `keyframes`: the film's @keyframes they play, by name, so they still move where they are put
+ *                           `keyframes`: the film's @keyframes they play, by name, so they still move where they are put;
+ *                           `id`: a graphic's own (own-packs.mjs updateTemplate), said on each clip taken from it (TEMPLATE_ATTR)
  *   <bundle>/files/…      the clip's file and what it loads (closure.mjs), at the places they had in its project, so a
  *                         page's own references still find what they name
  *   <bundle>/poster.jpg   its picture, when one could be drawn
@@ -62,6 +63,13 @@ export const FILTER_LAYER = 'filters/layer';
 const VERSION = 2;
 /** What the API calls the library's top folder: its paths are `saved/<place in the library>`. */
 export const LIBRARY = 'saved';
+/** On a clip taken from a template of a graphic: the template's id. */
+export const TEMPLATE_ATTR = 'data-template';
+/** A motion graphic: a page of the person's own, not one of OpenFilm's library (words, a sticker) nor a film. @param {unknown} src */
+export const isGraphic = (src) => {
+  const path = typeof src === 'string' ? src.split('#')[0] : '';
+  return kindOf(path) === 'page' && !/^[a-z][a-z0-9+.-]*:|^\//i.test(path) && !`/${path}`.includes(`/${LIBRARY}/${BUILT_IN}/`) && !/(^|\/)film\.html$/.test(path);
+};
 /** The file that makes a folder of the library a bundle. */
 const BUNDLE = 'saved.json';
 
@@ -201,6 +209,14 @@ async function readBundle(dir) {
   return null;
 }
 
+/** Whether some of a clip or clips kept in the library is a graphic: used again, it gets files of its own. */
+const holdsGraphic = (/** @type {any} */ item) => (item?.kind === 'clip' ? isGraphic(item.clip.src) : item?.kind === 'group' && item.clips.some((/** @type {any} */ c) => isGraphic(c.clip.src)));
+/** The same, of the thing at a `saved/` path. @param {unknown} path */
+export async function savedGraphic(path) {
+  if (typeof path !== 'string' || !path.startsWith(`${LIBRARY}/`)) return false;
+  return holdsGraphic(await readBundle(readable(await libraryRoot(), libraryRel(path))));
+}
+
 /** Its main file: the clip's, a group's top one, the page. */
 const mainOf = (/** @type {any} */ item) => (item.kind === 'clip' ? item.clip.src : item.kind === 'group' ? item.clips[0].clip.src : item.path);
 
@@ -222,6 +238,8 @@ function bundleEntry(rel, item) {
     kind: item.kind,
     ...(item.kind === 'group' ? { count: item.clips.length } : {}),
     ...(props ? { props } : {}),
+    ...((item.kind === 'group' ? item.clips.map((/** @type {any} */ c) => c.clip.src) : [mainOf(item)]).every(isGraphic) ? { graphic: true } : {}),
+    ...(typeof item.id === 'string' ? { id: item.id } : {}),
     ...(num(item.durationMs) ? { durationMs: num(item.durationMs) } : {}),
     ...(num(item.w) ? { w: num(item.w) } : {}),
     ...(num(item.h) ? { h: num(item.h) } : {}),
@@ -403,14 +421,27 @@ export async function copyIn(from, files, to, fresh = false) {
 }
 
 /**
+ * A folder of its own in project `root` for one more use of a thing: `base` the first time, `base~2`, `base~3`… after
+ * (placeName leaves no `~`, so none is another thing's).
+ */
+async function ownPlace(/** @type {string} */ root, /** @type {string} */ base) {
+  await mkdir(dirname(join(root, base)), { recursive: true });
+  for (let n = 1; ; n++) {
+    const place = n === 1 ? base : `${base}~${n}`;
+    try { await mkdir(join(root, place)); return place; } catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error; }
+  }
+}
+
+/**
  * What a project needs to use a thing of the library (`path`, a `saved/` path, or an `openfilm/` one for a thing of
  * OpenFilm's own library, library.mjs): a file imported into its assets/ (as one from the computer is), or a bundle's
  * files copied to `saved/<its place>/` there (a file there already is kept as it is, but OpenFilm's line of words) and
  * the clip, a group's clips or the page, with their files' places there. OpenFilm's things go to `saved/openfilm/<its place, one name>/`.
  * `film`: the project whose film it is for, when `root` is not it (tried.mjs: tried on the film, nothing credited).
  * `as`: what a file of the person's that is heard is for in the film (SOUND_PLACES): a film tells its music by where it is.
+ * `own`: a graphic gets files of its own each time, so its times, colours and code change in that clip alone.
  * @param {string} root @param {unknown} path
- * @param {{ mode?: 'copy' | 'link' | 'auto', film?: string, as?: 'music' | 'sfx' | undefined }} [options]
+ * @param {{ mode?: 'copy' | 'link' | 'auto', film?: string, as?: 'music' | 'sfx' | undefined, own?: boolean }} [options]
  * @returns {Promise<{ clip: Record<string, unknown> & { src: string }, keyframes?: Record<string, string> } | { clips: { track: number, at: number, clip: Record<string, unknown> & { src: string } }[], keyframes?: Record<string, string> } | { path: string }>}
  */
 export async function takeSaved(root, path, options = {}) {
@@ -435,7 +466,7 @@ async function creditTaken(root, path) {
 /** Where a project keeps a sound that is said to be music, or an effect (film-doc.mjs soundRole reads it so). */
 const SOUND_PLACES = { music: 'assets/audio/music', sfx: 'assets/audio/sfx' };
 
-/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' | 'auto', film?: string, as?: 'music' | 'sfx' | undefined }} options */
+/** takeSaved's taking, before its credit. @param {string} root @param {unknown} path @param {{ mode?: 'copy' | 'link' | 'auto', film?: string, as?: 'music' | 'sfx' | undefined, own?: boolean }} options */
 async function takeOnce(root, path, options) {
   const builtIn = typeof path === 'string' && path.startsWith(`${BUILT_IN}/`);
   const lib = builtIn ? builtInRoot() : await libraryRoot();
@@ -468,7 +499,8 @@ async function takeOnce(root, path, options) {
   /* its place in the project: the library's, made a name a page's address takes as it is */
   /* OpenFilm's things one folder each under saved/openfilm/ (`effects-snow`), so their pages are no deeper than a
      project's pages are looked for (files.mjs listFiles) */
-  const base = `saved/${placeName(builtIn ? `${BUILT_IN}/${rel.replaceAll('/', '-')}` : rel)}`;
+  const usual = `saved/${placeName(builtIn ? `${BUILT_IN}/${rel.replaceAll('/', '-')}` : rel)}`;
+  const base = options.own && !builtIn && holdsGraphic(item) ? await ownPlace(root, usual) : usual;
   const from = join(at, 'files');
   const files = [];
   for (const entry of await readdir(from, { recursive: true, withFileTypes: true }).catch(() => [])) {
@@ -483,5 +515,6 @@ async function takeOnce(root, path, options) {
   const keyframes = item.keyframes && typeof item.keyframes === 'object' ? { keyframes: item.keyframes } : {};
   /* `whole`: clips saved to go in as one (a preset), which the plugin that plays them puts in so */
   if (item.kind === 'group') return takenByPlugins(options.film ?? root, { clips: item.clips.map((/** @type {any} */ c) => ({ track: c.track, at: c.at, clip: { ...c.clip, src: `${base}/${c.clip.src}` } })), ...keyframes, ...(item.whole === true ? { whole: true } : {}) });
-  return takenByPlugins(options.film ?? root, { clip: { ...item.clip, src: `${base}/${item.clip.src}` }, ...keyframes });
+  const ofTemplate = typeof item.id === 'string' ? { attrs: { ...item.clip.attrs, [TEMPLATE_ATTR]: item.id } } : {};
+  return takenByPlugins(options.film ?? root, { clip: { ...item.clip, ...ofTemplate, src: `${base}/${item.clip.src}` }, ...keyframes });
 }

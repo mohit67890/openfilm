@@ -25,6 +25,8 @@ export interface OwnPack {
   cover: string | null;
   /** its folders: the parts it names */
   parts: string[];
+  /** templates: how many of them are motion graphics */
+  graphics?: number;
   /** the pack the person's presets of its kind are kept in (`presetsPack`) */
   presets?: boolean;
   /** what its files were given to the Community as: the name of each, by its `saved/` path */
@@ -104,4 +106,13 @@ export async function presetsPack(kind: 'text' | 'template', name: string): Prom
   if (!made.id || !made.path) throw new Error('No pack for presets.');
   refreshSaved();
   return { id: made.id, path: made.path };
+}
+
+/** A motion graphic kept as a template: its id, said on each clip taken from it (`data-template`), and where it is now. */
+export interface GraphicTemplate { id: string; path: string; name: string }
+/** The one of an id or at a place, wherever it was moved among one's packs; null: it is not there any more. */
+export async function templateOf(of: { id: string } | { path: string }): Promise<GraphicTemplate | null> {
+  const response = await fetch(`/api/saved/template?${new URLSearchParams(of)}`, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`Studio answered ${response.status}`);
+  return ((await response.json()) as { template: GraphicTemplate | null }).template;
 }

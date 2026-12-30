@@ -914,6 +914,7 @@
     "stepSpeedMany": "Velocidad de varios clips cambiada",
     "stepSplit": "Dividido {clip}",
     "stepStyle": "Estilo",
+    "stepTemplate": "Vinculado a una plantilla",
     "stepTrackDelete": "Eliminar pista",
     "stepTrackFlag": "Activar/desactivar pista",
     "stepTrackOrder": "Orden de pistas",

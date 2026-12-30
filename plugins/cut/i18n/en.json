@@ -915,6 +915,7 @@
     "stepSpeedMany": "Changed the speed of several clips",
     "stepSplit": "Split {clip}",
     "stepStyle": "Style",
+    "stepTemplate": "Linked to a template",
     "stepTrackDelete": "Delete track",
     "stepTrackFlag": "Track toggle",
     "stepTrackOrder": "Track order",

@@ -579,15 +579,15 @@ function setField(/** @type {Clip} */ clip, /** @type {string} */ prop, /** @typ
     else delete raw.overrides;
     return;
   }
-  if (prop === 'link' || prop === 'props' || prop === 'name' || prop === 'label') {
+  if (prop === 'link' || prop === 'props' || prop === 'name' || prop === 'label' || prop === 'template') {
     /* Studio's own attributes, which the film keeps and gives no meaning (SPEC §1): linked clips (a video and the sound
        taken off it) share a `data-link`; a page clip's component properties are its `data-props` (a JSON list); the
        name the person gave a clip on the timeline (its file's, until then) is its `data-name`; the color they marked it
-       with there is its `data-label`, one of CLIP_LABELS */
+       with there is its `data-label`, one of CLIP_LABELS; the template of the library a graphic is of, its `data-template` */
     if (prop === 'label' && v !== null && !CLIP_LABELS.includes(/** @type {string} */ (v))) {
       throw new EditError(`a clip's label is one of ${CLIP_LABELS.join(', ')}, or null for none`, 'invalid');
     }
-    const name = prop === 'link' ? 'data-link' : prop === 'props' ? 'data-props' : prop === 'name' ? 'data-name' : 'data-label';
+    const name = prop === 'link' ? 'data-link' : prop === 'props' ? 'data-props' : prop === 'name' ? 'data-name' : prop === 'template' ? 'data-template' : 'data-label';
     const attrs = /** @type {Record<string, string>} */ ({ ...(/** @type {Record<string, string> | undefined} */ (raw.attrs) ?? {}) });
     if (typeof v === 'string' && v) attrs[name] = v;
     else delete attrs[name];

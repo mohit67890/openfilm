@@ -54,12 +54,12 @@ function WordsField({ of, placeholder, whole }: { of: 'text' | 'caption'; placeh
 function useLooks(kind: Exclude<PartedKind, 'music' | 'sound'>, grid: Grid, draw: (things: readonly Item[]) => React.ReactNode) {
   const t = useT();
   const lang = useLanguage();
-  const { all, own, mine, part } = useOwnPart(kind);
+  const { all, own, mine, part, chip, graphics } = useOwnPart(kind);
   const shelves = useWithPack(part, all ?? NONE, React.useMemo(() => shelved(kind, all ?? NONE, (thing: Item) => thing.item, lang), [kind, all, lang]));
   const parted = useParted<Item>({ of: kind, all: all ?? NONE, shelves, part: part === 'mine' ? '' : part, grid, draw, onPart: (id) => showPart(kind, id) });
   return {
     all, own, mine, part, parted,
-    frame: { at: `${kind}:${part}`, title: t(`libraryKinds.${kind}`), more: kind === 'text' ? undefined : <MaterialImports kind={kind} />, chips: useOwnChips(kind, shelves), chip: part, onChip: (id: string) => showPart(kind, id), listed: true },
+    frame: { at: `${kind}:${chip}`, title: t(`libraryKinds.${kind}`), more: kind === 'text' ? undefined : <MaterialImports kind={kind} />, chips: useOwnChips(kind, shelves, graphics), chip, onChip: (id: string) => showPart(kind, id), listed: true },
   };
 }
 

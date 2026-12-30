@@ -154,6 +154,19 @@ test("a graphic's parts, on the timeline, the picture and beside it, and its cod
     await until(GRAPHIC, 'undone');
     for (let i = 0; await ink() !== first; i++) { assert.ok(i < 100, `the film has its own color again: ${await ink()}`); await page.waitForTimeout(50); }
 
+    /* kept as a template from here, and from then on of it: what is changed in the graphic can be put in the template */
+    const keeping = page.locator('[data-code-template]'), pack = join(process.env.OPENFILM_SAVED, 'OpenFilm Packs/My presets/word');
+    await keeping.getByRole('button', { name: 'Save as template' }).click();
+    await keeping.getByText('“word” is saved in My templates').waitFor();
+    assert.equal(await readFile(join(pack, 'files/word.html'), 'utf8'), GRAPHIC);
+    await settled(async () => (await cut()).includes('data-template='), 'the clip says which it is of');
+    await writeFile(file, GRAPHIC.replace('#abcdef', '#123456'));
+    await keeping.getByRole('button', { name: 'Update template' }).click();
+    await keeping.getByText('“word” is up to date').waitFor();
+    assert.equal(await readFile(join(pack, 'files/word.html'), 'utf8'), GRAPHIC.replace('#abcdef', '#123456'));
+    await writeFile(file, GRAPHIC);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
     await page.getByRole('radio', { name: 'Code', exact: true }).click();
     await drawn.locator('#word', { hasText: 'First' }).waitFor();
     assert.equal(await drawn.locator('#word').evaluate((e) => getComputedStyle(e).fontSize), '64px', 'what the page names beside it is found');
