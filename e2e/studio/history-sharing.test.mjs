@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
+import { renameTimeline } from '../../plugins/film/server/timelines.mjs';
 import { openShared, sync } from '../../packages/openfilm/studio/server/history-sync.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
@@ -317,5 +318,14 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await says('Sent 1 version.');
   await has(root, 'film.html', 'abf');
   await has(root, 'timelines/Third/film.html', 'g');
+
+  /* only a new name that Bo gave a timeline: its tab says it */
+  await sync(bo);
+  await renameTimeline(bo, 'timelines/Second', 'The storm');
+  await sync(bo);
+  await press('Sync');
+  await says('Got 1 version.');
+  await close();
+  await front.getByRole('tab', { name: 'The storm', exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });

@@ -40,7 +40,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Menu as MenuIcon, Plus } from 'lucide-react';
 import { filmApi, srcInto, srcOutOf, type FilmTimeline } from '@openfilm/film/page';
-import { askChat, holdPart, partsSwapped, clearResourceDrag, dragPicture, factsOfProbe, keepPages, projectEvents, setPartTabs, setResourceDragData, showProjectHere, toast, type PartAgentMark, type PartTabShown, type PartTurn, type ResourceDragItem } from 'openfilm/studio';
+import { askChat, historyMoved, holdPart, partsSwapped, clearResourceDrag, dragPicture, factsOfProbe, keepPages, projectEvents, setPartTabs, setResourceDragData, showProjectHere, toast, type PartAgentMark, type PartTabShown, type PartTurn, type ResourceDragItem } from 'openfilm/studio';
 import { usePageInFront, usePartTabs, useT } from 'openfilm/studio/react';
 import { BrandLogo, CardButton, ConfirmDialog, ContextMenu, POPOVER_CHROME, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { ToolButton } from './Timeline';
@@ -227,9 +227,10 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   const shown = list ? list.find((x) => x.id === projectId) ?? main : null;
   const closed = React.useSyncExternalStore(subscribeGroups, () => main ? closedByGroup.get(main.id) : undefined);
   const visible = React.useMemo(() => list?.filter((x) => x.id === shown?.id || !closed?.has(x.id)) ?? [], [list, closed, shown]);
-  /* one made or deleted outside the editor (an agent's), or one put in another: the project's own folder says so */
+  /* one made or deleted outside the editor (an agent's), or one put in another: the project's own folder says so; and
+     names, order or which is the main one, as a sync or an older version brought them */
   React.useEffect(() => (main ? projectEvents(main.id, (e) => {
-    if (e.type === 'files' && (!e.paths || e.paths.some((path) => path.startsWith('timelines/') || path === 'film.html'))) load();
+    if (historyMoved(e) || (e.type === 'files' && (!e.paths || e.paths.some((path) => path.startsWith('timelines/') || path === 'film.html')))) load();
   }) : undefined), [main?.id, load]); // eslint-disable-line react-hooks/exhaustive-deps
   /** A timeline's film as the shown one names it, for a clip of it. */
   const srcFor = React.useCallback((timeline: FilmTimeline) => (shown?.folder ? srcInto(filmOf(timeline.folder), shown.folder) : filmOf(timeline.folder)), [shown?.folder]);
