@@ -394,7 +394,7 @@ function freeName(/** @type {string} */ root, /** @type {string} */ name) {
 export function createFetches({ library, open, shared, signedIn, preview, maxBytes, timeoutMs }) {
   /**
    * @typedef {{ id: string, url: string, label: string, state: 'running' | 'done' | 'failed', phase: FetchProgress['phase'],
-   *   percent: number | null, bytes: number, total: number | null, error?: string, code?: string, videoOnly?: boolean, project?: { id: string } }} FetchJob
+   *   percent: number | null, bytes: number, total: number | null, error?: string, code?: string, told?: Record<string, unknown>, videoOnly?: boolean, project?: { id: string } }} FetchJob
    */
   /** @type {Map<string, { job: FetchJob, control: AbortController }>} */
   const jobs = new Map();
@@ -430,7 +430,7 @@ export function createFetches({ library, open, shared, signedIn, preview, maxByt
           if (e instanceof FetchError && e.code === 'access' && source?.host === 'github' && signedIn && !(await signedIn())) throw new FetchError('Sign in to GitHub to open a private film.', 401, 'signed-out');
           throw e;
         })
-        .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? (hosted && ['network', 'access'].includes(e.code) ? `community-${e.code}` : e.code) : 'failed' }))
+        .catch((e) => Object.assign(job, { state: 'failed', error: errorText(e), code: e instanceof FetchError ? (hosted && ['network', 'access'].includes(e.code) ? `community-${e.code}` : e.code) : 'failed', ...(e?.told ? { told: e.told } : {}) }))
         .finally(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
       return { ...job };
     },

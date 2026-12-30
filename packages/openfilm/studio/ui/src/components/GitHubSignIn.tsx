@@ -5,7 +5,7 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
-import { GH_DOWNLOAD, githubSignIn } from '@/lib/github-account';
+import { githubSignIn } from '@/lib/github-account';
 import { Ask } from './ProjectHistoryParts';
 
 const EVERY_MS = 1500;
@@ -50,7 +50,7 @@ export function GitHubSignIn({ onDone, onCancel }: { onDone: () => void; onCance
     <Ask key={step.is === 'no-gh' ? 'no-gh' : 'ask'} title={t('versions.signInTitle')} onCancel={cancel}
       body={t(step.is === 'no-gh' ? 'versions.signInHelper' : step.is === 'failed' ? 'versions.signInFailed' : 'versions.signInBody')}
       actions={[quiet,
-        ...(step.is === 'no-gh' ? [{ label: t('versions.signInGetHelper'), weight: 'secondary' as const, onClick: () => openPage(GH_DOWNLOAD) }] : []),
+        ...(step.is === 'no-gh' ? [{ label: t('versions.signInGetHelper'), weight: 'secondary' as const, onClick: () => void githubSignIn.installer().then(openPage) }] : []),
         { label: t(step.is === 'no-gh' || step.is === 'failed' ? 'versions.retry' : 'versions.signIn'), weight: 'primary', disabled: step.is === 'starting', onClick: () => void begin() }]} />
   );
 }

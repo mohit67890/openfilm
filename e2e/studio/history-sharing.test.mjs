@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -66,6 +66,18 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   const close = async () => { await window.getByRole('button', { name: 'Close', exact: true }).click(); await window.waitFor({ state: 'detached' }); };
   const press = (name, within = window) => within.getByRole('button', { name, exact: true }).click();
   const says = (text) => window.getByRole('status').getByText(text).waitFor();
+  /** What the player in `within` plays, by its pictures: a version's own timeline. */
+  const plays = async (within, ids) => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const frame = await within.locator('iframe').first().elementHandle({ timeout: 15_000 }).then((f) => f.contentFrame());
+      const found = await frame.evaluate(() => [...document.querySelectorAll('[src*="assets/"]')].map((e) => /(\w)\.svg/.exec(e.getAttribute('src'))[1]).sort().join('')).catch(() => '');
+      if (found === ids) return;
+      if (Date.now() > deadline) assert.equal(found, ids);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
+  const side = (group, whose) => group.locator(`[data-side="${whose}"]`);
 
   /* a first edit by hand in the second timeline, then shared */
   await show(second);
@@ -84,14 +96,21 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await signIn.getByText('AB12-CD34', { exact: true }).waitFor();
   signedIn = true;
   const share = page.getByRole('dialog', { name: 'Share this film', exact: true });
-  await share.getByText(/About \d[\d.]* \wB is copied to that folder\./).waitFor();
+  await share.getByText(/About \d[\d.]* \wB is copied now;/).waitFor();
   await share.getByRole('textbox').fill(hub);
   /* not before a folder for the footage is chosen (the system's own dialog is stood in for) */
   assert.ok(await share.getByRole('button', { name: 'Share', exact: true }).isDisabled());
   await page.route('**/api/pick-folder', (route) => answer(route, { path: disk }));
   await press('Choose a folder…', share);
   await share.getByText(disk, { exact: true }).waitFor();
+  await share.getByText(/Versions you saved in a single timeline are kept/).waitFor();
   await shot('share');
+  /* refused: why is said there, where it can be read, and what was typed is still in the field */
+  await share.getByRole('textbox', { name: 'Address on GitHub' }).fill('not an address');
+  await press('Share', share);
+  await share.getByRole('alert').getByText(/Paste the address of a GitHub repository/).waitFor();
+  await shot('share-refused');
+  await share.getByRole('textbox', { name: 'Address on GitHub' }).fill(hub);
   await press('Share', share);
   await says('Sent 1 version.');
   await window.getByText('The whole film, all 2 timelines').waitFor();
@@ -107,13 +126,22 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await window.getByRole('button', { name: /^(Save and sync|Sync)$/ }).click();
   await says(/can’t use the shared folder: .*disk\./);
   await shot('disk-away');
+  /* also once the window was closed: the button says it, and the window again when it is opened */
+  await close();
+  await page.getByRole('button', { name: 'Version history · The last sync didn’t go through', exact: true }).waitFor();
+  await open();
+  await says(/can’t use the shared folder/);
   await page.route('**/api/pick-folder', (route) => answer(route, { path: `${disk} 1` }));
   await press('Choose a folder on the shared disk');
-  await press('Change', people);
-  await people.locator('[data-footage-folder]').getByText(/disk 1$/).waitFor();
-  await people.getByRole('button', { name: 'Close', exact: true }).last().click();
-  await press('Sync');
   await says('Sent 1 version.');
+  /* a picture the film plays, gone from its folder: said, and there again with one press */
+  await unlink(join(root, 'assets/c.svg'));
+  await press('Save and sync');
+  await says(/files that are gone from its folder: c\.svg/);
+  await shot('gone');
+  await press('Put them back and sync');
+  await says('Same as the shared film');
+  await readFile(join(root, 'assets/c.svg'));
   await openShared(bo, { url: hub, name: 'Bo', footage: `${disk} 1` });
   await has(bo, TAB, 'ab');
 
@@ -125,13 +153,19 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await sync(bo);
   /* told on the button, the window closed */
   await page.reload();
-  await page.getByRole('button', { name: 'Version history · Bo sent 1 version', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Version history · Bo sent 1 version (Timeline 01, Second)', exact: true }).waitFor();
   await shot('waiting');
   await open();
-  await window.getByText('Bo sent 1 version', { exact: true }).waitFor();
+  await window.getByText('Bo sent 1 version (Timeline 01, Second)', { exact: true }).waitFor();
   await press('Sync');
   await says('Got 1 version.');
-  await window.getByText('Bo’s changes', { exact: true }).first().waitFor();
+  /* Bo's version says which timelines it changed, and plays each */
+  await window.getByRole('button', { name: /Bo’s changes.*Timeline 01, Second/ }).click();
+  const shown = window.locator('[data-version-timelines]');
+  await plays(window, 'abce');
+  await press('Second', shown);
+  await plays(window, 'abd');
+  await shot('version');
   await close();
   await block('d').waitFor();
   assert.equal(await block('c').count(), 0);
@@ -165,24 +199,13 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   const choose = page.getByRole('dialog', { name: 'Which one do you want to keep?', exact: true });
   const one = choose.getByRole('group', { name: 'Timeline 01', exact: true }), other = choose.getByRole('group', { name: 'Second', exact: true });
   await one.getByText('You and Bo both changed this.').waitFor();
-  /* what each side's player plays: the pictures of that person's own version of that timeline */
-  const plays = async (group, side, ids) => {
-    const deadline = Date.now() + 15_000;
-    for (;;) {
-      const frame = await group.locator(`[data-side="${side}"] iframe`).first().elementHandle({ timeout: 15_000 }).then((f) => f.contentFrame());
-      const found = await frame.evaluate(() => [...document.querySelectorAll('[src*="assets/"]')].map((e) => /(\w)\.svg/.exec(e.getAttribute('src'))[1]).sort().join('')).catch(() => '');
-      if (found === ids) return;
-      if (Date.now() > deadline) assert.equal(found, ids, side);
-      await new Promise((done) => setTimeout(done, 100));
-    }
-  };
   if (await one.getByRole('button', { name: 'Watch both', exact: true }).count()) await press('Watch both', one);
-  await plays(one, 'mine', 'ae');
-  await plays(one, 'theirs', 'abf');
+  await plays(side(one, 'mine'), 'ae');
+  await plays(side(one, 'theirs'), 'abf');
   await shot('choose');
   await press('Watch both', other);
-  await plays(other, 'mine', 'ad');
-  await plays(other, 'theirs', 'ade');
+  await plays(side(other, 'mine'), 'ad');
+  await plays(side(other, 'theirs'), 'ade');
   assert.equal(await choose.getByRole('button', { name: 'Sync', exact: true }).isDisabled(), true);
   await has(root, 'film.html', 'ae');
   await one.getByLabel('Keep Bo’s').check();
@@ -201,5 +224,19 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await close();
   await block('e').waitFor();
   assert.equal(await block('f').count(), 0);
+
+  /* back at an older version: said, with the way to the newest in place of a sync that would be refused */
+  await open();
+  await window.getByRole('button', { name: /Yours, before syncing/ }).last().click();
+  await press('Restore this version');
+  const restore = page.getByRole('dialog', { name: /^Restore/ });
+  await restore.getByText(/All timelines go back, with the others’ work in them\./).waitFor();
+  await restore.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await window.getByRole('button', { name: /^Current edits/ }).click();
+  await window.getByText(/An older version of the shared film/).waitFor();
+  await shot('older');
+  await press('Go to the newest version');
+  await window.getByRole('button', { name: 'Sync', exact: true }).waitFor();
+  await has(root, 'film.html', 'ae');
   assert.deepEqual(errors, []);
 });

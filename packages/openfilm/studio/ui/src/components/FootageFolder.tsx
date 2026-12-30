@@ -5,24 +5,25 @@ import { useT } from '@/i18n';
 import { api } from '@/api';
 import { studioHost } from '@/lib/host';
 
+/** The system's own dialog, to choose it: null when it was closed. */
+export const pickFootageFolder = (t: (key: string) => string, at = ''): Promise<string | null> => {
+  const ask = { title: t('versions.footagePick'), button: t('settings.storage.pickButton'), ...(at ? { at } : {}) };
+  return Promise.resolve(studioHost?.folders?.pick ? studioHost.folders.pick(ask) : api.pickFolder(ask.title, ask.at));
+};
+
 export function FootageFolder({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (folder: string) => void }) {
   const t = useT();
   const [failed, setFailed] = React.useState(false);
-  const pick = async () => {
+  const pick = () => {
     setFailed(false);
-    const ask = { title: t('versions.footagePick'), button: t('settings.storage.pickButton'), ...(value ? { at: value } : {}) };
-    try {
-      const host = studioHost?.folders?.pick;
-      const picked = host ? await host(ask) : await api.pickFolder(ask.title, ask.at);
-      if (picked) onChange(picked);
-    } catch { setFailed(true); }
+    pickFootageFolder(t, value).then((picked) => { if (picked) onChange(picked); }, () => setFailed(true));
   };
   return (
     <>
       <div className="mt-1.5 flex items-center gap-2 rounded-lg bg-[var(--bg-field)] py-1 pl-3 pr-1" data-footage-folder="">
         <HardDrive size={13} className="shrink-0 text-[var(--text-faint)]" />
         <span className={`min-w-0 flex-1 truncate text-[12px] ${value ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} title={value || undefined}>{value || t('versions.footageNone')}</span>
-        <button type="button" disabled={disabled} onClick={() => void pick()}
+        <button type="button" disabled={disabled} onClick={pick}
           className="shrink-0 rounded-md px-2 py-1 text-[11.5px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-40">{t(value ? 'versions.footageChange' : 'media.chooseFolder')}</button>
       </div>
       {failed ? <p role="alert" className="mt-1.5 text-[11.5px] text-[var(--err)]">{t('versions.errorGeneric')}</p> : null}

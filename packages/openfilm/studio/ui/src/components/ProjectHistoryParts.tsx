@@ -127,6 +127,7 @@ export function Ask({
   title,
   body,
   input,
+  trouble,
   actions,
   careful = false,
   wide = false,
@@ -135,7 +136,9 @@ export function Ask({
 }: {
   title: string;
   body?: string;
-  input?: { value: string; onChange: (value: string) => void; placeholder: string };
+  input?: { value: string; onChange: (value: string) => void; placeholder: string; /** said over the field */ label?: string };
+  /** Why it did not go through, over the buttons. */
+  trouble?: string;
   actions: Array<{
     label: string;
     weight: 'primary' | 'secondary' | 'quiet' | 'danger';
@@ -150,6 +153,7 @@ export function Ask({
   children?: React.ReactNode;
 }) {
   const field = React.useRef<HTMLInputElement>(null);
+  const fieldId = React.useId();
   const first = React.useRef<HTMLButtonElement>(null);
   const root = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -208,12 +212,14 @@ export function Ask({
                 if (main && !main.disabled) main.onClick();
               }}
             >
+              {input.label ? <label htmlFor={fieldId} className="mb-1.5 block text-[11.5px] text-[var(--text-muted)]">{input.label}</label> : null}
               <input
+                id={fieldId}
                 ref={field}
                 value={input.value}
                 onChange={(e) => input.onChange(e.target.value)}
                 placeholder={input.placeholder}
-                aria-label={input.placeholder}
+                aria-label={input.label ? undefined : input.placeholder}
                 maxLength={200}
                 onKeyDown={(e) => {
                   if (e.key !== 'Escape') e.stopPropagation();
@@ -223,6 +229,7 @@ export function Ask({
             </form>
           ) : null}
           {children}
+          {trouble ? <p role="alert" className="mt-3 break-words text-[12px] leading-relaxed text-[var(--err)]">{trouble}</p> : null}
           <CardActions className="flex-wrap">
             {actions.map((a, i) => (
               <CardButton

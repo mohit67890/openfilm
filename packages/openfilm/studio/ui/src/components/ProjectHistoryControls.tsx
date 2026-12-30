@@ -39,6 +39,7 @@ import {
   isStudioFile,
   listed,
   notSent,
+  partNames,
   sentences,
   versionLabel,
   worthALine,
@@ -124,7 +125,6 @@ export function ProjectHistoryControls({
   open,
   onClose,
   onOpenProject,
-  onError,
 }: {
   projectId: string;
   projectName: string;
@@ -132,8 +132,6 @@ export function ProjectHistoryControls({
   open: boolean;
   onClose: () => void;
   onOpenProject: (id: string) => void;
-  /** A failed action, in a sentence for the person. */
-  onError: (message: string) => void;
 }) {
   /* a version shown as it plays, as the plugin that plays the project's work draws it (studio/parts `history.preview`) */
   const VersionPreview = usePart('history.preview');
@@ -167,6 +165,8 @@ export function ProjectHistoryControls({
   const [files, setFiles] = React.useState<Change[] | null>(null);
   const [filesFailed, setFilesFailed] = React.useState(false);
   const [filesAttempt, setFilesAttempt] = React.useState(0);
+  /* of a version that changed several timelines, the one that plays: its folder */
+  const [playing, setPlaying] = React.useState<string | null>(null);
   const [filesExpanded, setFilesExpanded] = React.useState(true);
   const filesPanelId = React.useId();
   const panel = React.useRef<HTMLDivElement>(null);
@@ -175,8 +175,11 @@ export function ProjectHistoryControls({
   const dialogRef = React.useRef<unknown>(null);
   const status = state?.status;
   const changes = status?.changes;
-  const shared = useSharing({ projectId, projectName, history, unsaved: !!changes, say: setNotice, onError });
+  const shared = useSharing({ projectId, projectName, history, unsaved: !!changes, say: setNotice });
   dialogRef.current = dialog ?? shared.question;
+  /* a sync that did not end is said again when the window is opened */
+  const waits = React.useRef(shared.waits);
+  waits.current = shared.waits;
   const listState = deletedView ? deletedState : state;
   const all = React.useMemo(() => listState?.versions ?? [], [listState]);
   // Search and type filters never change the selected video or remove the current-editing entry.
@@ -212,6 +215,10 @@ export function ProjectHistoryControls({
   /* what a version changed, or what is not saved yet: in the film's terms, the first `most` of them */
   const changed = (summary: Summary | null | undefined, files: number, most = 2) =>
     listed(language, changeParts(summary, files).slice(0, most).map((part) => counted(t(part.key), part.n)));
+  /* the timelines a version changed, in a film that has several */
+  const several = (state?.scope?.parts ?? 1) > 1 && state?.scope?.part === null;
+  const partsOf = (v: Version | null) => (several ? v?.told?.parts ?? [] : []);
+  const toldOf = (v: Version, most?: number) => [partNames(t, language, partsOf(v).map((p) => p.name)), changed(v.told?.summary, v.told?.files ?? 0, most)].filter(Boolean).join(' · ');
   const named = (list: readonly string[]) => fileNames(language, list, t('versions.moreFiles'));
   const dayOf = (at: number) => {
     const day = new Date(at).toDateString();
@@ -227,7 +234,7 @@ export function ProjectHistoryControls({
     types: shownTypes,
     namedOnly,
     search,
-    textOf: (v) => [label(v), typeLabel(v), changed(v.told?.summary, v.told?.files ?? 0, 9), v.at > 0 ? dates.full.format(v.at) : '', dayOf(v.at)].join(' '),
+    textOf: (v) => [label(v), typeLabel(v), ...partsOf(v).map((p) => p.name || t('versions.mainTimeline')), changed(v.told?.summary, v.told?.files ?? 0, 9), v.at > 0 ? dates.full.format(v.at) : '', dayOf(v.at)].join(' '),
   });
   const selectable = versions.filter((version) => deletedView || version.commit !== status?.head);
   const selectedCommits = [...checked].filter((id) => all.some((version) => version.commit === id) && (deletedView || id !== status?.head));
@@ -310,7 +317,7 @@ export function ProjectHistoryControls({
     setTypeOverride(null);
     setFiltersOpen(false);
     setDialog(null);
-    setNotice(null);
+    setNotice(open ? waits.current : null);
     setAutoVersionsError(false);
   }, [open, projectId]);
   React.useEffect(() => { setSize(null); }, [projectId]);
@@ -370,6 +377,9 @@ export function ProjectHistoryControls({
   }, [open, projectId, commit, filesAttempt, deletedView]);
 
   if (!open) return null;
+  /* what plays of the version shown: a timeline it changed, the first unless another was picked */
+  const parts = partsOf(selectedVersion).filter((p) => !p.gone);
+  const part = parts.find((p) => p.folder === playing) ?? parts[0];
   const currentFiles = working ? changes?.files ?? [] : files;
   const currentCount = working ? changes?.count ?? 0 : currentFiles?.length ?? 0;
   const title = selectedVersion ? label(selectedVersion) : t(deletedView ? 'versions.deletedVersions' : 'versions.workingCopy');
@@ -511,7 +521,8 @@ export function ProjectHistoryControls({
       };
       case 'restore': return {
         title: t('versions.restoreTitle').replace('{name}', () => called(d.version)),
-        body: status?.lost?.length ? t('versions.restoreLostBody').replace('{files}', status.lost.join(', ')) : t(changes ? 'versions.saveRestoreBody' : 'versions.restoreBody'),
+        body: status?.lost?.length ? t('versions.restoreLostBody').replace('{files}', status.lost.join(', '))
+          : sentences(language, [t(changes ? 'versions.saveRestoreBody' : 'versions.restoreBody'), history.sharing && t('versions.restoreShared')]),
         main: t(status?.lost?.length ? 'versions.restoreLostOnly' : 'versions.restore'),
       };
     }
@@ -556,7 +567,7 @@ export function ProjectHistoryControls({
           >
             <aside className={LARGE_DIALOG_SIDE}>
               <div className={`flex shrink-0 items-center gap-2 px-5 pt-5 ${scopeSaid ? 'pb-0.5' : 'pb-4'}`}>
-                <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{t('versions.title')}</h2>
+                <h2 className="min-w-0 flex-1 text-[15px] leading-snug font-semibold tracking-tight">{t('versions.title')}</h2>
                 <button type="button" disabled={!!busy || !state} aria-label={t(selecting ? 'versions.cancelSelection' : 'versions.selectVersions')} aria-pressed={selecting}
                   onClick={() => { setSelecting(!selecting); setChecked(new Set()); }}
                   className={`flex shrink-0 items-center gap-1 rounded-lg p-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] disabled:opacity-40 ${selecting ? 'bg-[var(--bg-raised)] text-[var(--text)]' : ''}`}>
@@ -725,7 +736,7 @@ export function ProjectHistoryControls({
                         type={historyVersionType(v)}
                         name={label(v)}
                         time={v.at > 0 ? dates.clock.format(v.at) : ''}
-                        said={left !== null ? (left ? counting('versions.daysLeft', left) : t('versions.lastDay')) : changed(v.told?.summary, v.told?.files ?? 0)}
+                        said={left !== null ? (left ? counting('versions.daysLeft', left) : t('versions.lastDay')) : toldOf(v)}
                         by={v.name || (v.kind !== 'sync' && v.kind !== 'joined') ? v.by : ''}
                         badges={[inUse && t('versions.inUse'), !deletedView && unsent?.has(v.commit) && t('versions.notSent')].filter((x): x is string => !!x)}
                         small={isAutomatic(v)}
@@ -839,7 +850,7 @@ export function ProjectHistoryControls({
                   </div>
                   <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
                     {selectedVersion
-                      ? [selectedVersion.at > 0 ? dates.full.format(selectedVersion.at) : '', changed(selectedVersion.told?.summary, selectedVersion.told?.files ?? 0, 4)].filter(Boolean).join(' · ')
+                      ? [selectedVersion.at > 0 ? dates.full.format(selectedVersion.at) : '', toldOf(selectedVersion, 4)].filter(Boolean).join(' · ')
                       : t('versions.workingCopyHint')}
                   </p>
                 </div>
@@ -877,12 +888,25 @@ export function ProjectHistoryControls({
                   style={{ gridTemplateRows: `minmax(0, 1fr) ${filesExpanded ? 'clamp(128px, 22dvh, 216px)' : '40px'}` }}
                 >
                   {VersionPreview ? (
-                    <VersionPreview
-                      /* a sync, or a version put back, makes the current edits another film: read again */
-                      key={`${projectId}:${commit ?? `working ${status?.head}`}`}
-                      projectId={projectId}
-                      commit={commit}
-                    />
+                    <div className="flex min-h-0 flex-col">
+                      {selectedVersion && several ? (
+                        <div className="flex shrink-0 items-center gap-1 overflow-x-auto px-5 pb-2 text-[11.5px]" data-version-timelines="">
+                          {parts.length > 1 ? parts.map((p) => (
+                            <button key={p.folder} type="button" aria-pressed={p === part} onClick={() => setPlaying(p.folder)}
+                              className={`shrink-0 rounded-md px-2 py-1 ${p === part ? 'bg-[var(--bg-raised)] text-[var(--text)] shadow-[var(--shadow-sm)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'}`}>
+                              {p.name || t('versions.mainTimeline')}
+                            </button>
+                          )) : <span className="py-1 text-[var(--text-muted)]">{(part ? part.name : state.scope?.main) || t('versions.mainTimeline')}</span>}
+                        </div>
+                      ) : null}
+                      <VersionPreview
+                        /* a sync, or a version put back, makes the current edits another film: read again */
+                        key={`${projectId}:${commit ?? `working ${status?.head}`}:${part?.folder ?? ''}`}
+                        projectId={projectId}
+                        commit={commit}
+                        part={part?.folder}
+                      />
+                    </div>
                   ) : <div />}
                   <section className="flex min-h-0 flex-col border-t border-[var(--border)]" aria-label={t('versions.fileChanges')}>
                     <div className="flex h-10 shrink-0 items-center gap-2 px-5">
@@ -952,13 +976,13 @@ export function ProjectHistoryControls({
               )}
               <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-field)_45%,transparent)] px-5 py-3.5">
                 <div
-                  className={`min-w-0 flex-1 basis-full text-[11px] leading-relaxed lg:basis-0 ${!progress && notice?.failed ? 'text-[var(--err)]' : 'text-[var(--text-muted)]'}`}
+                  className={`min-w-0 flex-1 basis-full text-[11px] leading-relaxed lg:basis-0 ${!progress && busy !== 'sync' && notice?.failed ? 'text-[var(--err)]' : 'text-[var(--text-muted)]'}`}
                   role="status"
                 >
                   {progress
                     ? progressText(progress, t)
-                    : notice?.text ?? (deletedView ? '' : t(working ? 'versions.workingCopyHint' : 'versions.previewHint'))}
-                  {!progress && notice?.action ? (
+                    : busy === 'sync' ? t('versions.syncing') : notice?.text ?? (deletedView ? '' : t(working ? 'versions.workingCopyHint' : 'versions.previewHint'))}
+                  {!progress && busy !== 'sync' && notice?.action ? (
                     <button type="button" disabled={!!busy} onClick={notice.action.run}
                       className="ml-2 font-medium text-[var(--text)] underline underline-offset-4 disabled:opacity-40">
                       {notice.action.label}

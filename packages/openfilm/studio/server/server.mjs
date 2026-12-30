@@ -40,7 +40,7 @@ import {
 import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
 import { isSharing } from './history-records.mjs';
 import { historyDir } from './history-open.mjs';
-import { githubSignInState, githubToken, signIn, stopSignIn } from './github-account.mjs';
+import { ghInstaller, githubSignInState, githubToken, signIn, stopSignIn } from './github-account.mjs';
 import { addressFor, filmPeople, footageAt, isShared, openShared, shareAt, sharingStatus, sizeToSend, sync, undoSync } from './history-sync.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
@@ -431,7 +431,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     const project = await createProject(name, async (folder) => {
       await openShared(folder, { url, footage, onProgress: ({ phase, done, total }) => onProgress(phase === 'get'
         ? { phase: 'download', bytes: done, total, percent: total ? Math.floor((done / total) * 100) : null } : { phase: 'checkout', percent: total ? Math.floor((done / total) * 100) : null }) })
-        .catch((e) => { throw e instanceof HistoryError && e.code ? new FetchError(e.message, e.status, e.code) : e; });
+        .catch((e) => { throw e instanceof HistoryError && e.code ? Object.assign(new FetchError(e.message, e.status, e.code), { told: e.extra }) : e; });
     });
     await tellPlugins('created', [project.path, {}]);
     return project;
@@ -843,7 +843,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* ── own keys and who makes each kind of media (Settings → Services): never a key back; see providers/index.mjs ── */
     if (parts[0] === 'providers') return providersRoute(req, res, parts.slice(1), { openBrowser, logoutRetries });
     if (parts[0] === 'voices') return voicesRoute(req, res, parts.slice(1));
-    /* signing in to GitHub, where films are shared (github-account.mjs): begun → { code, url }, how it is → { state }, given up */
+    /* signing in to GitHub, where films are shared (github-account.mjs): begun → { code, url }, how it is → { state }, given up;
+       `installer`: where the tool it needs is got for this computer → { url } */
+    if (parts[0] === 'github' && parts[1] === 'installer' && parts.length === 2 && req.method === 'GET') return json(res, 200, { url: await ghInstaller() });
     if (parts[0] === 'github' && parts[1] === 'sign-in' && parts.length === 2) {
       if (req.method === 'POST') return json(res, 200, await signIn());
       if (req.method === 'GET') return json(res, 200, { state: githubSignInState() });
@@ -2338,7 +2340,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/lost      { commit }     a file a plugin needs lost: only what may be put back alone, as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/sharing[?look=1]         where the film is shared, how many versions are to send and to get (`look`:
-                                                 asked there now) → { sharing: { url, name, footage, send, get, undo } | null }
+                                                 asked there now) → { sharing: { url, name, footage, send, get, from, parts, undo, older? } | null }
          GET    history/sharing?suggest=<name>   the address a film of that name would be shared at, and about how much is copied to the shared disk → { url, bytes }
          GET    history/people[?find=<name>]     who can open the shared film → { people, owner }, or who a name on GitHub is → { found }
          POST   history/people   { add } | { remove }   one more let in, or taken out → { people, owner }
@@ -2346,7 +2348,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
                                                  media through the folder `footage` of a shared disk; url null: no more;
                                                  { footage } alone: the folder is there now
          POST   history/sync     { choices?, back? }   this film and the shared one made the same (history-sync.mjs)
-                                                 → { sent, got, before } | { conflicts } | { back, parts }: to be asked first
+                                                 → { sent, got, before, renamed? } | { conflicts } | { back, parts }: to be asked first
          POST   history/sync/undo                the last sync taken back in this folder
          GET    history/turns                    an agent's turns kept (history-turns.mjs) → { turns: [{ turn, at, undone }] }
          POST   history/turns/<turn> { agent?, session?, files }   a settled turn's changed files kept → { files }

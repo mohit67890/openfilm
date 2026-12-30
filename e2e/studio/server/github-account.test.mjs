@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { githubSignInState, githubToken, signIn, stopSignIn } from '../../../packages/openfilm/studio/server/github-account.mjs';
+import { ghInstaller, githubSignInState, githubToken, signIn, stopSignIn } from '../../../packages/openfilm/studio/server/github-account.mjs';
 
 const until = async (is) => { for (const end = Date.now() + 5000; !(await is());) { assert.ok(Date.now() < end, 'waited too long'); await new Promise((done) => setTimeout(done, 20)); } };
 
@@ -42,4 +42,16 @@ esac
   await until(() => githubSignInState() === 'done');
   assert.equal(await githubToken(), 'key');
   assert.equal(readFileSync(at('keys'), 'utf8'), 'token:\ntoken:\n', 'a key in the surroundings is not what is signed in with');
+});
+
+test('GitHub’s tool is offered as the file that installs it here, only from GitHub, else as its page', { skip: !['darwin', 'win32'].includes(process.platform) && 'no installer to offer' }, async (t) => {
+  const at = 'https://github.com/cli/cli/releases/download/v2.0.0/', arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
+  const right = at + (process.platform === 'darwin' ? 'gh_2.0.0_macOS_universal.pkg' : `gh_2.0.0_windows_${arch}.msi`);
+  const says = (...urls) => t.mock.method(globalThis, 'fetch', async () => Response.json({ assets: urls.map((url) => ({ browser_download_url: url })) }));
+  says(`${at}gh_2.0.0_linux_amd64.deb`, right.replace('github.com', 'elsewhere.example'), right);
+  assert.equal(await ghInstaller(), right);
+  says(right.replace('github.com', 'elsewhere.example'));
+  assert.equal(await ghInstaller(), 'https://cli.github.com');
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
+  assert.equal(await ghInstaller(), 'https://cli.github.com');
 });

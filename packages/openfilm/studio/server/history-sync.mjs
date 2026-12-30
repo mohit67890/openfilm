@@ -509,9 +509,9 @@ async function footageNow(repo, footage) {
 /**
  * How this film and the shared one stand: versions to send and to get (`look`: asked there now, else as last seen), and
  * whether the last sync can be taken back; null: not shared. `from`: whose the versions to get are; `parts`: the timelines
- * they change, by name.
+ * they change, by name; `older`: the newest version here, when an older one is what the folder shows (`sync` refuses then).
  * @param {string} root @param {{ look?: boolean, place?: FindPlace }} [o]
- * @returns {Promise<{ url: string, name: string, footage?: string, send: number, get: number, from: string[], parts: string[], undo: boolean } | null>}
+ * @returns {Promise<{ url: string, name: string, footage?: string, send: number, get: number, from: string[], parts: string[], undo: boolean, older?: string } | null>}
  */
 export async function sharingStatus(root, { look = false, place = placeOf } = {}) {
   const sharing = existsSync(historyDir(root)) ? await readSharing(historyDir(root)) : null;
@@ -523,12 +523,14 @@ export async function sharingStatus(root, { look = false, place = placeOf } = {}
     await asked;
   }
   return reading(root, async (repo) => {
-    const { commit: head } = await headOf(repo), theirs = await repo.store.ref(INCOMING), shared = await repo.store.ref(SHARED);
+    const { ref, commit: head } = await headOf(repo), theirs = await repo.store.ref(INCOMING), shared = await repo.store.ref(SHARED);
+    const main = ref || !head ? null : await repo.store.ref('refs/heads/main');
     const work = async (/** @type {string | null} */ tip, /** @type {string | null} */ known) => (await newIn(repo, tip, known)).filter((c) => kindOf(c).kind !== 'joined');
     const come = await work(theirs, shared);
     return {
       url: sharing.url, name: sharing.name, footage: sharing.footage, send: (await work(head, shared)).length, get: come.length,
       from: [...new Set(come.map((c) => c.by).filter((by) => by))], parts: come.length && theirs ? await partsToGet(repo, shared, theirs) : [], undo: Boolean(sharing.last && sharing.last.to === head),
+      ...(main && head && !(await repo.store.isAncestor(main, head)) ? { older: main } : {}),
     };
   });
 }

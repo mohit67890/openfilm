@@ -7,7 +7,8 @@
  *
  * It loads on mount (and when the project changes), after each of its own actions, and when `refresh()` is called.
  * A failed action is said through `onError`, but those the panel asks about itself: what the project holds cannot be kept
- * before going back, the disk being full (cannotKeep), and a lost file that is there again ('dirty').
+ * before going back, the disk being full (cannotKeep), and a lost file that is there again ('dirty'); and those of sharing
+ * and syncing, which it says where they were asked for.
  * A checkout or a discard tells every page of the project (`{ type: 'history', moved }`), whose workbenches read the
  * film and Studio's state of it again (shell/history tells each: its `restored`).
  */
@@ -62,6 +63,8 @@ export interface ProjectHistory {
   sharing: Sharing | null | undefined;
   /** Why the shared film could not be looked at the last time. */
   sharingTrouble: Refused | null;
+  /** The last sync that did not end: why it was refused, or 'asks', a question of its that waits; null: none. */
+  unfinished: Refused | 'asks' | null;
   /** How it stands there now. */
   lookSharing: () => Promise<void>;
   share: (how: Parameters<typeof historyApi.share>[1]) => Promise<HistoryResult<{ sharing: Sharing | null }>>;
@@ -86,6 +89,7 @@ export function useProjectHistory(projectId: string, {
   const [progress, setProgress] = React.useState<HistoryProgress | null>(null);
   const [sharing, setSharing] = React.useState<Sharing | null | undefined>(undefined);
   const [sharingTrouble, setSharingTrouble] = React.useState<Refused | null>(null);
+  const [unfinished, setUnfinished] = React.useState<Refused | 'asks' | null>(null);
   /* a ref as well as state: a second click lands before React re-renders */
   const inFlight = React.useRef(false);
   const limit = React.useRef(PAGE);
@@ -118,6 +122,7 @@ export function useProjectHistory(projectId: string, {
     setError(null);
     setSharing(undefined);
     setSharingTrouble(null);
+    setUnfinished(null);
     limit.current = PAGE;
     void refresh();
   }, [refresh]);
@@ -188,9 +193,16 @@ export function useProjectHistory(projectId: string, {
     empty: () => act('empty', () => historyApi.empty(projectId)),
     sharing,
     sharingTrouble,
+    unfinished,
     lookSharing,
-    share: (how) => act('share', async () => { const r = await historyApi.share(projectId, how); if (r.ok) setSharingTrouble(null); return r; }),
-    sync: (how) => change('sync', async () => { const r = await historyApi.sync(projectId, how); if (r.ok) setSharingTrouble(null); return r; }, () => true),
-    undoSync: () => change('sync', () => historyApi.undoSync(projectId)),
+    share: (how) => act('share', async () => { const r = await historyApi.share(projectId, how); if (r.ok) { setSharingTrouble(null); setUnfinished(null); } return r; }, () => true),
+    sync: (how) => change('sync', async () => {
+      setUnfinished(null);
+      const r = await historyApi.sync(projectId, how);
+      if (r.ok) setSharingTrouble(null);
+      setUnfinished(!r.ok ? r : 'sent' in r.body ? null : 'asks');
+      return r;
+    }, () => true),
+    undoSync: () => change('undo-sync', () => historyApi.undoSync(projectId), () => true),
   };
 }

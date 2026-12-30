@@ -48,6 +48,8 @@ export type FetchJob = {
   total: number | null;
   error?: string;
   code?: string;
+  /** what the refusal is about (lib/project-history historyErrorText) */
+  told?: Record<string, unknown>;
   project?: { id: string };
 };
 /** Whose a skill is: its uid's owner (`openfilm` for OpenFilm's own, else the account its repository is under). */

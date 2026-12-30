@@ -13,6 +13,20 @@ const CODE_PAGE = 'https://github.com/login/device';
 /** GitHub gives a code at once, or it is not reached. */
 const CODE_MS = 20_000;
 
+/** Where `gh` is got, when no installer for this computer is found. */
+const GH_PAGE = 'https://cli.github.com', GH_FILES = 'https://github.com/cli/cli/releases/download/';
+
+/** Where the newest `gh` for this computer is downloaded: a file that installs it once opened, else GitHub's page of it. @returns {Promise<string>} */
+export async function ghInstaller() {
+  const kind = process.platform === 'darwin' ? /_macOS_universal\.pkg$/ : process.platform !== 'win32' ? null : process.arch === 'arm64' ? /_windows_arm64\.msi$/ : /_windows_amd64\.msi$/;
+  if (!kind) return GH_PAGE;
+  try {
+    const res = await fetch('https://api.github.com/repos/cli/cli/releases/latest', { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+    const { assets } = /** @type {{ assets: { browser_download_url: string }[] }} */ (await res.json());
+    return assets.map((a) => a.browser_download_url).find((url) => url.startsWith(GH_FILES) && kind.test(url)) ?? GH_PAGE;
+  } catch { return GH_PAGE; }
+}
+
 /** What `gh` answers; null: it is not there, or says no. @param {string} gh @param {string[]} args @returns {Promise<string | null>} */
 const said = (gh, args) => new Promise((/** @type {(out: string | null) => void} */ done) => {
   execFile(gh, args, { timeout: 15_000, windowsHide: true }, (e, out) => done(e ? null : out.trim()));

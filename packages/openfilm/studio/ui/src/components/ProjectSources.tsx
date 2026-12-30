@@ -10,6 +10,7 @@ import { api } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { openPlugins } from '@/lib/plugins-window';
+import { historyErrorText, historyKnows } from '@/lib/project-history';
 import {
   SourceError, createSpeedMeter, fetchErrorKey, fetchPhaseKey, followFetch, formatBytes, formatSeconds, looksLikeRepoUrl, pathCrumbs,
   secondsLeft, sourcesApi,
@@ -451,6 +452,9 @@ function FetchProgress({ job }: { job: FetchJob | null }) {
  * With `onMinimize`, an example's download is minimized once it runs: the dialog closes, Studio's job goes on, handed
  * to whoever minimized it (the sidebar's card, components/RemixingNotice); `resume` shows such a job again here.
  */
+/** The address in what was pasted: an invitation says more than that. */
+const addressIn = (text: string) => (/\s/.test(text.trim()) && /https:\/\/\S+/.exec(text)?.[0]) || text;
+
 export function GitHubDialog({
   url: initialUrl = '',
   start = false,
@@ -488,10 +492,11 @@ export function GitHubDialog({
   /* a film people share: where its footage is on this computer, asked for once it is known to be one; `wrong`: not there */
   const [footage, setFootage] = React.useState<{ folder: string; wrong: boolean } | null>(null);
   const folder = React.useRef('');
-  const say = React.useCallback((code: string | null | undefined, message: string) => {
+  const say = React.useCallback((code: string | null | undefined, message: string, told?: Record<string, unknown>) => {
     const key = fetchErrorKey(code);
     setOfferVideo(code === 'remix-video');
-    setError(key ? t(key).replace('{file}', () => message) : message);
+    /* `told`: what refused a film people share (lib/project-history) */
+    setError(key ? t(key).replace('{file}', () => message) : told ? historyErrorText(t, { status: 0, code: code ?? null, body: told }, formatBytes) : message);
   }, [t]);
 
   /* `begin`: a fetch started, or one begun already followed */
@@ -513,7 +518,7 @@ export function GitHubDialog({
       else if (last.state === 'failed') {
         if (last.code === 'signed-out') setSigningIn(true);
         else if (['footage', 'footage-away', 'footage-apart', 'missing-media'].includes(last.code ?? '')) setFootage({ folder: folder.current, wrong: !!folder.current });
-        else if (last.code !== 'cancelled') say(last.code, last.error ?? '');
+        else if (last.code !== 'cancelled') say(last.code, last.error ?? '', last.told ?? (historyKnows(last.code) ? {} : undefined));
         setJob(null);
       }
     } catch (e) {
@@ -605,7 +610,7 @@ export function GitHubDialog({
                 autoFocus
                 value={url}
                 disabled={running}
-                onChange={(event) => { setUrl(event.target.value); setError(null); setFootage(null); folder.current = ''; }}
+                onChange={(event) => { setUrl(addressIn(event.target.value)); setError(null); setFootage(null); folder.current = ''; }}
                 placeholder={t('projects.fetch.placeholder')}
                 spellCheck={false}
                 autoComplete="off"
