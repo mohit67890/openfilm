@@ -20,13 +20,14 @@ import { api, type MediaMade } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { hostPanelWidth, workspaceOrigin, type HostPanel } from '@/lib/host';
 import { chat } from '@/studio';
+import { useProject } from '@/studio/react';
 import { BUILT_IN, fromLibrary, useLibraryIndex } from '@/lib/library';
 import { useColumnText } from '@/i18n/library-columns';
 import { inOwnPacks, OWN_PACKS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { matchesRule, searchWordsOf, useProjectAssets, useLibraryShelf } from '@/lib/library-meta';
 import { libraryFileItems } from '@/components/library/LibraryInspector';
-import { Folders, Star, Upload } from 'lucide-react';
+import { Folders, ListPlus, Star, Upload } from 'lucide-react';
 import { askShare } from '@/lib/community-share';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { fileRef, stillUrl } from '@/lib/file-refs';
@@ -255,7 +256,13 @@ export function LibraryPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   /* a file of the library here is the Library's too: its stars on its tile, its stars and a collection on its
      right-click (as on the Library's page) */
   const editTemplate = useEditTemplate((error) => showToast(error instanceof Error ? error.message : String(error)));
+  /* a motion graphic of the person's own, over the film at the playhead (not into a template opened by itself) */
+  const project = useProject(projectId);
+  const addToTimeline = ([file, ...more]: WorkspaceResource[]) => (file?.bundle?.graphic && !more.length && library && libraryHere && !project?.template ? [{
+    id: 'add-to-timeline', icon: <ListPlus size={14} />, label: columnText('addToTimeline'), onSelect: () => library.add(file, true, true),
+  }] : []);
   const libraryMenu = (files: WorkspaceResource[]) => [
+    ...addToTimeline(files),
     ...editTemplate(files),
     ...starMenu(files),
     ...(files.length ? [...libraryFileItems(shelf, files.map((f) => f.path),

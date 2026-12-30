@@ -185,6 +185,25 @@ test("a graphic's parts, on the timeline, the picture and beside it, and its cod
     assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'the film has its own');
     await other.close();
 
+    /* put on the timeline from its menu: over what is there, which stays where it is */
+    const kept = await cut();
+    await keeping.getByRole('button', { name: 'Show' }).click();
+    const template = page.locator('[data-media-path="saved/OpenFilm Packs/My presets/word"]:visible');
+    await template.click();
+    await page.locator('[data-source-preview]').waitFor();
+    await template.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Add to timeline' }).click();
+    await settled(async () => await cut() !== kept, 'the template is on the timeline');
+    const tracks = (await cut()).split('<section').slice(1), was = kept.split('<section').slice(1);
+    assert.equal(tracks.length, was.length + 1);
+    assert.match(tracks[0], /src="saved\/[^"]*word\.html/);
+    assert.equal(tracks[1], was[0], 'moved by nothing');
+    await page.locator('[data-source-preview]').waitFor({ state: 'detached' });
+    await undo.click();
+    await settled(async () => await cut() === kept, 'one step of the undo');
+    await page.locator('[data-page-front] [data-block-kind="mg"]').click({ button: 'right', position: { x: 20, y: 8 } });
+    await page.getByRole('menuitem', { name: 'Edit graphic' }).click();
+
     await page.getByRole('radio', { name: 'Code', exact: true }).click();
     await drawn.locator('#word', { hasText: 'First' }).waitFor();
     assert.equal(await drawn.locator('#word').evaluate((e) => getComputedStyle(e).fontSize), '64px', 'what the page names beside it is found');

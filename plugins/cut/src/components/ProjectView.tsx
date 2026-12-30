@@ -2370,9 +2370,10 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /*
    * A thing of Saved put on the timeline without a drag (its "+", Enter, the source viewer's `,` and `.`): brought into
    * the project first, then as a file of the project goes (`how`), or a clip as it was saved, at the playhead on the
-   * targeted track; a group on new tracks at the top, from the playhead.
+   * targeted track; a group on new tracks at the top, from the playhead. `over`: a clip over the film, as the library's
+   * titles go: on the top track where it has room, else on a new one above it, nothing pushed or cut.
    */
-  const placeSaved = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean } = {}) => {
+  const placeSaved = React.useCallback(async (file: WorkspaceResource, how: { mode?: EditMode; range?: SourceRange | null; atPlayhead?: boolean; follow?: boolean; over?: boolean } = {}) => {
     let taken: SavedTaken;
     try { taken = await project(projectId).takeSaved(file.path, { own: true }); } catch (e) { toast.show(e instanceof Error ? e.message : String(e)); return; }
     if ('path' in taken) {
@@ -2392,13 +2393,26 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       if (failed) toast.show(failed);
       return;
     }
+    if (how.over) {
+      const at = snapToFrame(timeRef.current) / 1000, model = editModel(), top = model.find((row) => row.index === 0);
+      const taking = top && mainTrackOf(model) !== 0 && top.role !== 'audio' && !top.captions && !top.locked && !top.hidden;
+      const before = new Set(blocksRef.current.flatMap((b) => (b.clipId ? [b.clipId] : [])));
+      const failed = await edit([...keyframesOps(taken.keyframes), { op: 'insert', clip: taken.clip as never, at,
+        track: taking ? cutTrack(timelineTracks, 0, at, file.durationMs ?? Infinity) : { insert: 0 } }], 'plugin.cut.history.stepDrop');
+      if (failed) { toast.show(failed); return; }
+      toast.show(t('plugin.cut.assetDrawer.added').replace('{name}', file.name));
+      /* the film, not the thing's own preview: that was over it if it had been clicked */
+      pickMedia(null);
+      pickNewClip(before);
+      return;
+    }
     const target = timelineCommands.current?.target() ?? null;
     const plan = placeMedia(editModel(), { file, range: null, target, at: snapToFrame(timeRef.current), ...switchesOf(readTimelinePrefs()), stage: stageRef.current });
     if ('error' in plan) { toast.show(plan.error === 'locked' ? t('plugin.cut.timeline.trackLocked') : t('plugin.cut.timeline.dropNotClip')); return; }
     const clip = taken.clip;
     const failed = await edit([...keyframesOps(taken.keyframes), ...plan.ops.map((op) => (op.op === 'insert' ? { ...op, clip: clip as never } : op))], 'plugin.cut.history.stepDrop');
     if (failed) toast.show(failed);
-  }, [projectId, editModel, edit, addMedia, insertWhole, t, toast]);
+  }, [projectId, editModel, edit, addMedia, insertWhole, timelineTracks, pickMedia, pickNewClip, t, toast]);
   const placeFromSource = React.useCallback((mode: EditMode, range: SourceRange | null) => {
     if (pickedMedia && pickedFrom) {
       /* another project's: copied into this one's assets first */
@@ -5942,7 +5956,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const generationActions = useSteady(assetGeneration);
   const libraryActions = useSteady({ ...library.actions, ...(LIBRARY_GENERATION_ENABLED ? { generation: generationActions } : {}) });
   const shellLibrary = useSteady({
-    add: (file: WorkspaceResource, saved: boolean) => { if (saved) void placeSaved(file, { atPlayhead: true }); else void addMedia(file, { atPlayhead: true }); },
+    add: (file: WorkspaceResource, saved: boolean, over?: boolean) => { if (saved) void placeSaved(file, { atPlayhead: true, ...(over ? { over } : {}) }); else void addMedia(file, { atPlayhead: true }); },
     placePart,
     pickedPath: pickedMedia?.path ?? null, pickedSaved, pickedFrom: pickedFrom?.project ?? null,
     pick: (file: WorkspaceResource | null, how?: { saved?: boolean; quiet?: boolean; from?: { project: string; sources: MediaSources } }) => {

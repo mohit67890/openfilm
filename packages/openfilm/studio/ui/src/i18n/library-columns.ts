@@ -14,6 +14,7 @@ const words = {
   /* the motion graphics among one's own templates, and one of them */
   graphics: ['Motion graphics', '动态图形', 'モーショングラフィック', '모션 그래픽', 'Gráficos animados'],
   graphic: ['Motion graphic', '动态图形', 'モーショングラフィック', '모션 그래픽', 'Gráfico animado'],
+  addToTimeline: ['Add to timeline', '加入时间线', 'タイムラインに追加', '타임라인에 추가', 'Añadir a la línea de tiempo'],
   editTemplate: ['Edit template', '编辑模板', 'テンプレートを編集', '템플릿 편집', 'Editar plantilla'],
   packs: ['Packs', '素材包', 'パック', '팩', 'Paquetes'],
   /* at the foot of every one of these columns */
