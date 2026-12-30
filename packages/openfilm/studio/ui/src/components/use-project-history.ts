@@ -207,7 +207,8 @@ export function useProjectHistory(projectId: string, {
       setUnfinished(null);
       const r = letOut(await historyApi.sync(projectId, how));
       if (r.ok) setSharingTrouble(null);
-      setUnfinished(!r.ok ? r : 'sent' in r.body ? null : 'asks');
+      /* signing in, and git, are asked for at once: said again later, it may long be done */
+      setUnfinished(!r.ok ? (r.code === 'signed-out' || r.code === 'git' ? null : r) : 'sent' in r.body ? null : 'asks');
       return r;
     }, () => true),
     undoSync: () => change('undo-sync', () => historyApi.undoSync(projectId), () => true),

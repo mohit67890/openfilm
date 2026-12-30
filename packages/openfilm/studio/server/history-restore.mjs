@@ -183,11 +183,11 @@ async function leaving(repo, { target, was, holds, todo, brought }) {
   const brings = new Map();
   /** the contents of the person's own takes that go */
   const own = new Set();
-  const unsaid = (await historyHooks()).flatMap((hooks) => (hooks.unsaid ? [hooks.unsaid] : []));
+  /* a version from before a plugin kept this says nothing of it; one that has any such file says all */
+  const kept = (await historyHooks()).flatMap((hooks) => (hooks.unsaid ? [hooks.unsaid] : [])), unsaid = kept.filter((of) => ![...target.keys()].some(of));
   for (const path of holds) {
     const entry = was.get(path), wanted = target.get(path);
     if (wanted) { if (brought.get(path)?.oid === wanted.oid) brings.set(path, wanted); continue; }
-    /* a version from before a plugin kept this says nothing of it: it stays */
     if (unsaid.some((of) => of(path))) continue;
     if (!isMediaFile(path)) { goes.add(path); continue; }
     const put = await putThere(path);

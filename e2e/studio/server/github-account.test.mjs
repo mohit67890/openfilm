@@ -2,9 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { ghInstaller, githubSignInState, githubToken, signIn, stopSignIn } from '../../../packages/openfilm/studio/server/github-account.mjs';
+import { startStudio } from '../../../packages/openfilm/studio/server/server.mjs';
 
 const until = async (is) => { for (const end = Date.now() + 5000; !(await is());) { assert.ok(Date.now() < end, 'waited too long'); await new Promise((done) => setTimeout(done, 20)); } };
 
@@ -42,6 +46,23 @@ esac
   await until(() => githubSignInState() === 'done');
   assert.equal(await githubToken(), 'key');
   assert.equal(readFileSync(at('keys'), 'utf8'), 'token:\ntoken:\n', 'a key in the surroundings is not what is signed in with');
+});
+
+test('a film asked for while GitHub is not reached: why is told by its code, for Studio to say in the person’s language', { skip: process.platform === 'win32' && 'the stand-in is a shell script' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-offline-')), before = { ...process.env };
+  writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho key\n');
+  chmodSync(join(dir, 'gh'), 0o755);
+  Object.assign(process.env, { OPENFILM_HOME: join(dir, 'home'), OPENFILM_LIBRARY: join(dir, 'films'), PATH: `${dir}${delimiter}${process.env.PATH}` });
+  /* nothing goes out: a port of this computer where nobody answers */
+  const { mock } = t.mock.method(https, 'request', (_, ...o) => http.request('http://127.0.0.1:9', ...o));
+  syncBuiltinESMExports();
+  const studio = await startStudio({ port: 0, openBrowser: () => {} });
+  t.after(async () => { await studio.close(); mock.restore(); syncBuiltinESMExports(); process.env = before; });
+  const api = async (path, body) => (await fetch(`${studio.origin}/api/projects/fetch${path}`, { headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) })).json();
+  let { job } = await api('', { url: 'https://github.com/ana/film' });
+  await until(async () => { ({ job } = await api(`/${job.id}`)); return job.state !== 'running'; });
+  assert.ok(mock.callCount());
+  assert.deepEqual([job.state, job.code], ['failed', 'offline']);
 });
 
 test('GitHub’s tool is offered as the file that installs it here, only from GitHub, else as its page', { skip: !['darwin', 'win32'].includes(process.platform) && 'no installer to offer' }, async (t) => {

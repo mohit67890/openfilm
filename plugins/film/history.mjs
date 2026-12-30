@@ -17,7 +17,8 @@ import { mergeMarkers, parseMarkers } from './markers.mjs';
 import { COVERS, PARTS, TIMELINES } from './server/compound.mjs';
 import { compoundOuter } from './server/parts.mjs';
 import { alignedTimelines, timelineName, mendedTimelines } from './server/timelines.mjs';
-import { SOCIAL_FILE } from './server/social.mjs';
+import { SOCIAL_FILE, TITLES, socialIn } from './server/social.mjs';
+/** @typedef {import('./server/social.mjs').Social} Social */
 
 /* what a page may draw with */
 const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
@@ -128,12 +129,24 @@ function joinState(path, base, ours, theirs) {
     const [b, o, t] = [base ?? 'null', ours, theirs].map((text) => JSON.parse(text));
     if (path.endsWith('/markers.json')) return `${JSON.stringify(mergeMarkers(parseMarkers(b), parseMarkers(o), parseMarkers(t)), null, 2)}\n`;
     const out = joinFields(record(b), record(o), record(t));
+    if (path === SOCIAL_FILE) return `${JSON.stringify(joinSocial(socialIn(b), socialIn(o), socialIn(t)), null, 2)}\n`;
     if (path === INDEX) {
-      for (const by of ['names', 'came']) if ([o, t].some((side) => record(side)[by])) out[by] = joinFields(record(record(b)[by]), record(record(o)[by]), record(record(t)[by]));
+      /* an OpenFilm that does not know which timeline is where leaves that out: it changed nothing of it */
+      for (const by of ['names', 'came']) if ([o, t].some((side) => record(side)[by])) out[by] = joinFields(record(record(b)[by]), record(record(o)[by] ?? record(b)[by]), record(record(t)[by] ?? record(b)[by]));
       out.order = joinOrder(list(record(b).order), list(record(o).order), list(record(t).order));
     }
     return `${JSON.stringify(out, null, 2)}\n`;
   } catch { return null; }
+}
+
+/** What a film is posted with, written by two: every title, and both descriptions, one after the other, so that nothing anyone wrote is lost. @param {Social} base @param {Social} ours @param {Social} theirs */
+function joinSocial(base, ours, theirs) {
+  const [mine, other] = [ours.description, theirs.description];
+  const texts = mine === base.description || other.includes(mine) ? [other] : other === base.description || mine.includes(other) ? [mine] : [mine, other];
+  const titles = joinOrder(base.titles, ours.titles, theirs.titles);
+  /* more titles than there is room for */
+  const description = [...texts, titles.slice(TITLES).join('\n')].filter(Boolean).join('\n\n');
+  return { ...(titles.length ? { titles: titles.slice(0, TITLES) } : {}), ...(description ? { description } : {}) };
 }
 
 /** What a timeline is called by the index's text, by its folder ('': the film's own, '' too when it has no name). @param {string | null} text @param {string} folder */
@@ -154,16 +167,27 @@ export const history = {
   },
   kept: keptOf,
   /* the same, read from a version's files (an earlier Studio's history brought up to date, history-migrate.mjs) */
-  keptIn: (view, paths = []) => filmClosure(view, innerFilms(paths)),
+  async keptIn(view, paths = []) {
+    const held = await filmClosure(view, innerFilms(paths));
+    /* and the state of those that are there only because another plays them */
+    for (const film of innerFilms(held.keys())) for (const state of STUDIO_STATE) {
+      const path = film.slice(0, -FILM_FILE.length) + state, size = held.has(path) ? null : await view.size(path);
+      if (size !== null) held.set(path, size);
+    }
+    return held;
+  },
   /* each timeline, cover and compound clip, by its folder, and what it is made of itself */
   async uses(view, paths) {
     /** @type {Map<string, Set<string>>} */
-    const out = new Map();
-    for (const film of [FILM_FILE, ...innerFilms(paths)]) {
-      const tab = TAB.exec(film)?.[0] ?? '';
-      const files = await filmClosure(view, film === FILM_FILE ? [] : [film], { own: film, includeSiblings: false });
-      if (files.size) out.set(tab, new Set([...out.get(tab) ?? [], ...files.keys()]));
-    }
+    const own = new Map(), out = new Map();
+    for (const film of [FILM_FILE, ...innerFilms(paths)]) own.set(film, new Set((await filmClosure(view, film === FILM_FILE ? [] : [film], { own: film, includeSiblings: false })).keys()));
+    /* a compound clip in a timeline's folder is of the one that plays it, when that is in another folder now */
+    /** @type {(film: string, seen?: Set<string>) => string} */
+    const tabOf = (film, seen = new Set()) => {
+      const tab = TAB.exec(film)?.[0] ?? '', by = seen.has(film) || !tab || film === `${tab}/${FILM_FILE}` ? [] : [...own.keys()].filter((other) => other !== film && own.get(other)?.has(film));
+      return !by.length || by.some((other) => other.startsWith(`${tab}/`)) ? tab : tabOf(by[0], seen.add(film));
+    };
+    for (const [film, files] of own) if (files.size) out.set(tabOf(film), new Set([...out.get(tabOf(film)) ?? [], ...files]));
     return out;
   },
   state: STUDIO_STATE,

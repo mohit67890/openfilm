@@ -26,9 +26,10 @@ const OF_THE_FOLDER = new Set(['footage', 'footage-away', 'footage-apart', 'miss
 /**
  * `box`: what stands under the list of versions; `question`: what is asked over the window, one at a time (null: nothing).
  * `unfinished`: the last sync did not end, and what can be done about it. `say`: what came of it, at the foot of the window.
+ * `show`: a version of the list, opened there.
  */
-export function useSharing({ projectId, projectName, history, unsaved, say }: {
-  projectId: string; projectName: string; history: ProjectHistory; unsaved: boolean; say: (notice: Notice | null) => void;
+export function useSharing({ projectId, projectName, history, unsaved, say, show }: {
+  projectId: string; projectName: string; history: ProjectHistory; unsaved: boolean; say: (notice: Notice | null) => void; show: (commit: string) => void;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -51,7 +52,7 @@ export function useSharing({ projectId, projectName, history, unsaved, say }: {
   const undo = async () => {
     say(null);
     const result = await history.undoSync();
-    say(result.ok ? { text: t('versions.syncUndone') } : { text: wrong(result), failed: true });
+    say(result.ok ? { text: t('versions.syncUndone') } : refused(result));
   };
   /** The shared folder, chosen in the system's own dialog; then on with the sync that could not find it. */
   const relink = async () => {
@@ -73,7 +74,8 @@ export function useSharing({ projectId, projectName, history, unsaved, say }: {
   const refused = (result: Refused): Notice => {
     const { from, files } = (result.body ?? {}) as { from?: string; files?: string[] };
     return { text: wrong(result), failed: true, action: OF_THE_FOLDER.has(result.code ?? '') ? { label: t('versions.footagePick'), run: () => void relink() }
-      : result.code === 'files-gone' && from && files ? { label: t('versions.putBack'), run: () => void putBack(from, files) } : undefined };
+      : result.code === 'files-gone' && from && files ? { label: t('versions.putBack'), run: () => void putBack(from, files) }
+        : result.code === 'since' && from ? { label: t('versions.sinceShow'), run: () => show(from) } : undefined };
   };
   const { unfinished } = history;
   const waits: Notice | null = unfinished === 'asks' ? { text: t('versions.syncAsks'), action: { label: t('versions.syncAnswer'), run: () => void sync() } } : unfinished && refused(unfinished);

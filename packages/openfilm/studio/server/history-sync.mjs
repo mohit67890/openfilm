@@ -188,12 +188,15 @@ async function rawIn(repo, version) {
  */
 const withoutFootage = (root, ours) => acting(root, async (repo, progress) => {
   const known = await repo.store.ref(SHARED);
+  const own = new Map((await newIn(repo, ours, known)).map((c) => [c.oid, c.parents]));
   let found = false;
-  for (const c of await newIn(repo, ours, known)) if (!found && (await rawIn(repo, await readVersion(repo, c.oid))).length) found = true;
+  for (const id of own.keys()) if (!found && (await rawIn(repo, await readVersion(repo, id))).length) found = true;
   if (!found) return ours;
   const now = await readVersion(repo, ours), raw = new Set(await rawIn(repo, now)), kept = new Map([...now].filter(([path]) => !raw.has(path)));
   const tree = await writeTree(repo, new Map([...kept, ...await keepFiles(repo, raw, null, { progress })]));
-  const to = await repo.store.writeCommit({ tree, parents: [], message: messageOf('upgrade', '', { files: raw.size }), by: (await readSharing(repo.gitDir))?.name });
+  /* it goes on from what is shared already */
+  const parents = [...new Set([...own.values()].flat().filter((id) => !own.has(id)))];
+  const to = await repo.store.writeCommit({ tree, parents, message: messageOf('upgrade', '', { files: raw.size }), by: (await readSharing(repo.gitDir))?.name });
   await repo.store.setRef(`refs/openfilm/kept/${ours}`, ours);
   await repo.store.setRef('refs/heads/main', to, { was: ours, message: 'sync: without footage' });
   await repo.store.setHead({ ref: 'refs/heads/main' }, 'sync: without footage');
@@ -220,6 +223,12 @@ async function fetchTheirs(root, { url, env }) {
   const made = await repo.store.commit(tip);
   if (Number(/^Openfilm-Format: (\d+)$/m.exec(made?.body ?? '')?.[1] ?? 0) > FORMAT) throw new HistoryError('a newer OpenFilm made the shared film: update OpenFilm to use it', 409, 'newer');
   return tip;
+}
+
+/** The newest version both have: none that both have comes after it. @param {Repo} repo @param {string} ours @param {string} theirs */
+async function newestCommon(repo, ours, theirs) {
+  const from = await repo.store.reach([ours]), common = [...(await repo.store.reach([theirs])).values()].filter((c) => from.has(c.oid)), passed = new Set(common.flatMap((c) => c.parents));
+  return common.filter((c) => !passed.has(c.oid)).sort((a, b) => b.at - a.at)[0]?.oid ?? null;
 }
 
 /** The versions in `tip` that are not in `known`. @param {Repo} repo @param {string | null} tip @param {string | null} known */
@@ -352,11 +361,12 @@ async function changedBy(repo, theirs, ours, files) {
 
 /**
  * Their work taken into the folder: → `ours` as it is then, what there is to ask, or `again`: the folder changed
- * meanwhile. Nothing of the folder is touched unless all of it can be.
- * @param {string} root @param {{ ours: string | null, theirs: string | null, choices: Choice[], back?: string, forward?: string, replacing?: () => void }} o @param {Progress} [onProgress]
+ * meanwhile. Nothing of the folder is touched unless all of it can be. `made`: what this same sync made already, before the
+ * shared film moved on: it is one sync to take back.
+ * @param {string} root @param {{ ours: string | null, theirs: string | null, choices: Choice[], back?: string, forward?: string, made?: string | null, replacing?: () => void }} o @param {Progress} [onProgress]
  * @returns {Promise<{ ours: string, got: number, before: string | null, renamed?: Renamed[], takenBack?: TakenBack[] } | { again: true } | Clashed | { back: string, parts: string[] }>}
  */
-const takeIn = (root, { ours, theirs, choices, back, forward, replacing }, onProgress) => acting(root, async (repo, progress) => {
+const takeIn = (root, { ours, theirs, choices, back, forward, made, replacing }, onProgress) => acting(root, async (repo, progress) => {
   const { store } = repo;
   const { commit: head } = await headOf(repo);
   if (head !== ours || (await folderNow(repo, head)).changes.length) return { again: true };
@@ -364,55 +374,50 @@ const takeIn = (root, { ours, theirs, choices, back, forward, replacing }, onPro
   let base = await store.ref(SHARED);
   if (base && !(await store.isAncestor(base, theirs))) throw new HistoryError('the shared film was written over by something else', 409, 'rewritten');
   const from = ours ? await store.reach([ours]) : new Map(), sharing = await readSharing(repo.gitDir);
-  /* the newest version both have: none that both have comes after it */
-  const common = [...(await store.reach([theirs])).values()].filter((c) => from.has(c.oid)), passed = new Set(common.flatMap((c) => c.parents));
-  const both = common.filter((c) => !passed.has(c.oid)).sort((a, b) => b.at - a.at)[0]?.oid ?? null;
+  const both = ours ? await newestCommon(repo, ours, theirs) : null;
   /* where they were joined before is not noted, or a sync was cut off before it was */
   if (both && (!base || await store.isAncestor(base, both))) base = both;
   if (ours && !base) throw new HistoryError('another film is shared there', 409, 'unrelated');
   if (from.has(theirs)) {
     await store.setRef(SHARED, theirs);
-    /* a sync taken back is done over once ours has it */
-    if (sharing?.again) await writeSharing(repo.gitDir, { ...sharing, again: undefined });
+    if (sharing?.undone) await writeSharing(repo.gitDir, { ...sharing, undone: undefined });
     return { ours: /** @type {string} */ (ours), got: 0, before: null };
   }
 
-  const again = ours ? sharing?.again : undefined;
-  let to = theirs;
+  /* the syncs taken back here that the shared film has. The newest, when nothing came after it, is done over: what it had
+     taken in is joined with ours as it is now, from where both were then */
+  const its = await store.reach([theirs]), undone = (sharing?.undone ?? []).filter((u) => its.has(u.to) && from.has(u.ours));
+  const over = undone.at(-1)?.to === theirs ? undone.at(-1) : undefined;
+  let to = theirs, start = /** @type {string} */ (base);
   /** @type {Renamed[]} */
-  const renamed = [];
+  let renamed = [];
+  /** @type {import('./history-join.mjs').Move[]} */
+  let moves = [];
   const older = ours ? await store.isAncestor(ours, theirs) : true;
-  if (ours && (again || !older)) {
+  if (ours && (undone.length || !older)) {
     const mine = await readVersion(repo, ours), newer = from.has(/** @type {string} */ (base)) ? mine : await readVersion(repo, /** @type {string} */ (base));
     /* the person went back past what the others have: everyone does, or what they changed since is put on the newest */
-    const undone = [...new Set([...newer.keys(), ...mine.keys()])].filter((path) => !alike(newer.get(path), mine.get(path)));
-    const lost = undone.length ? await timelinesOf(repo, undone, newer) : [];
-    if (undone.length && back !== base && forward !== base) return { back: /** @type {string} */ (base), parts: lost.map((p) => p.name) };
-    const start = undone.length && forward === base ? both ?? base : base;
-    /* what was taken back is done over, with ours as it is now, then what came since is taken in */
-    let joined = mine, began = await readVersion(repo, again?.base ?? /** @type {string} */ (start));
-    const steps = [...again?.steps ?? [], { theirs, to: '' }];
-    for (const [i, step] of steps.entries()) {
-      const its = await readVersion(repo, step.theirs), done = await joinVersions(repo, { base: began, ours: joined, theirs: its, choices, who: sharing?.name });
-      if (done.conflicts.length) {
-        const shown = joined === mine ? ours : await store.writeCommit({ tree: await writeTree(repo, joined), parents: [ours], message: messageOf('joined', '', { files: 0 }), by: sharing?.name });
-        return { mine: shown, theirs: step.theirs, conflicts: await Promise.all(done.conflicts.map(async (c) => {
-          const files = c.files.flatMap(({ path }) => (c.folder === undefined || c.folder === c.key ? [path] : [path, posix.join(c.folder, posix.relative(c.key, path))]));
-          return { ...c, by: await changedBy(repo, step.theirs, ours, files) };
-        })) };
-      }
-      joined = done.joined;
-      renamed.push(...done.renamed);
-      if (!step.to) break;
-      began = new Map(await readVersion(repo, step.to));
-      /* theirs taken this time, not the time before: what they did to it since goes on from there */
-      const next = await readVersion(repo, steps[i + 1].theirs);
-      for (const [path, entry] of joined) if (alike(entry, its.get(path)) && !alike(entry, began.get(path)) && !alike(next.get(path), began.get(path))) began.set(path, entry);
+    const behind = [...new Set([...newer.keys(), ...mine.keys()])].filter((path) => !alike(newer.get(path), mine.get(path)));
+    const lost = behind.length ? await timelinesOf(repo, behind, newer) : [];
+    if (behind.length && back !== base && forward !== base) return { back: /** @type {string} */ (base), parts: lost.map((p) => p.name) };
+    if (behind.length && forward === base) start = both ?? base;
+    const taken = over?.theirs ?? theirs, read = (/** @type {string} */ id) => readVersion(repo, id);
+    const done = await joinVersions(repo, {
+      base: await read(over?.base ?? start), ours: mine, theirs: await read(taken), choices, who: sharing?.name,
+      undone: await Promise.all(undone.map(async (u) => ({ base: await read(u.base), ours: await read(u.ours), theirs: await read(u.theirs), moves: u.moves, afresh: u.theirs === over?.theirs }))),
+    });
+    if (done.conflicts.length) {
+      return { mine: ours, theirs: taken, conflicts: await Promise.all(done.conflicts.map(async (c) => {
+        const files = c.files.flatMap(({ path }) => (c.folder === undefined || c.folder === c.key ? [path] : [path, posix.join(c.folder, posix.relative(c.key, path))]));
+        return { ...c, by: await changedBy(repo, taken, ours, files) };
+      })) };
     }
+    const { joined } = done;
+    ({ renamed, moves } = done);
     const tree = await writeTree(repo, joined);
     if (!older || tree !== (await store.commit(theirs))?.tree) {
       const changed = [...new Set([...joined.keys(), ...mine.keys()])].filter((path) => !alike(joined.get(path), mine.get(path)));
-      to = await store.writeCommit({ tree, parents: [ours, theirs], message: messageOf('joined', '', undone.length && forward !== base ? { files: undone.length, parts: lost, back: true } : { files: changed.length, parts: await timelinesOf(repo, changed, joined) }), by: sharing?.name });
+      to = await store.writeCommit({ tree, parents: [ours, theirs], message: messageOf('joined', '', behind.length && forward !== base ? { files: behind.length, parts: lost, back: true } : { files: changed.length, parts: await timelinesOf(repo, changed, joined) }), by: sharing?.name });
       await readTree(repo, tree);
     }
   }
@@ -433,7 +438,12 @@ const takeIn = (root, { ours, theirs, choices, back, forward, replacing }, onPro
   }
   await store.setRef('refs/heads/main', to, { was: ours, message: 'sync' });
   await store.setHead({ ref: 'refs/heads/main' }, 'sync');
-  if (sharing && ours) await writeSharing(repo.gitDir, { ...sharing, last: { to, from: before ?? ours, ours, base, theirs, again }, again: undefined });
+  if (sharing && ours && base) {
+    const last = made === ours && sharing.last?.to === ours ? sharing.last : null;
+    await writeSharing(repo.gitDir, { ...sharing, undone: undefined, last: last
+      ? { ...last, to, theirs, base: await newestCommon(repo, last.ours, theirs) ?? last.base, moves: [...last.moves, ...moves] }
+      : { to, from: before ?? ours, ours, theirs: over?.theirs ?? theirs, base: over?.base ?? start, moves, shared: base, undone } });
+  }
   await store.setRef(SHARED, theirs);
   const came = await newIn(repo, theirs, ours);
   return { ours: to, got: came.filter((c) => kindOf(c).kind !== 'joined').length, before: ours && (before ?? ours), renamed, takenBack: ours ? takenBack(came) : [] };
@@ -469,7 +479,7 @@ export function sync(root, { choices = [], back, forward, settle, replacing, onP
     const there = await place(url, { footage });
     /* a look that is under way reads and writes the same */
     await looking.get(root)?.catch(() => {});
-    let got = 0, before = /** @type {string | null} */ (null);
+    let got = 0, before = /** @type {string | null} */ (null), made = /** @type {string | null} */ (null);
     /** @type {{ renamed?: Renamed[], takenBack?: TakenBack[] }} */
     const told = {};
     for (let turn = 0; turn < 5; turn += 1) {
@@ -478,9 +488,10 @@ export function sync(root, { choices = [], back, forward, settle, replacing, onP
       const theirs = await fetchTheirs(root, there);
       if (!ours && !theirs) throw new HistoryError('there is nothing to share yet', 409, 'nothing');
       if (theirs) await bringMedia(root, there.shelf, { theirs, known: ours, footage }, onProgress);
-      const taken = await takeIn(root, { ours, theirs, choices, back, forward, replacing }, onProgress);
+      const taken = await takeIn(root, { ours, theirs, choices, back, forward, made, replacing }, onProgress);
       if ('again' in taken) continue;
       if (!('ours' in taken)) return taken;
+      if (taken.before) made = taken.ours;
       got += taken.got;
       before ??= taken.before;
       if (taken.renamed?.length) told.renamed = [...told.renamed ?? [], ...taken.renamed];
@@ -513,17 +524,16 @@ export function sync(root, { choices = [], back, forward, settle, replacing, onP
 export const undoSync = (root, { replacing, onProgress } = {}) => alone(root, () => acting(root, async (repo, progress) => {
   const { store } = repo, sharing = await sharingOf(root), { commit: head } = await headOf(repo), last = sharing.last;
   if (!last || last.to !== head) throw new HistoryError('there is no sync to take back', 409, 'nothing');
-  if ((await folderNow(repo, head)).changes.length) throw new HistoryError('the film was changed since the sync', 409, 'since');
+  if ((await folderNow(repo, head)).changes.length) throw new HistoryError('the film was changed since the sync', 409, 'since', { from: last.from });
   const { before, ...now } = await keptFirst(repo, head, last.from, { progress });
   const done = await bringBack(repo, { ...now, to: last.from, head: { commit: last.from }, replacing, progress });
   await store.setRef(`refs/openfilm/kept/${head}`, head);
   await store.setRef('refs/heads/main', last.from, { was: head, message: 'sync: taken back' });
   await store.setHead({ ref: 'refs/heads/main' }, 'sync: taken back');
   /* what both sides started from: our version before it, once the shared film has that; else what it was */
-  const sent = await store.ref(SHARED) === head, base = sent ? last.ours : last.base, began = last.again?.base ?? last.base;
-  const again = sent && began && last.theirs ? { base: began, steps: [...last.again?.steps ?? [], { theirs: last.theirs, to: last.to }] } : last.again;
+  const { from: _from, shared, undone, ...it } = last, base = await store.ref(SHARED) === head ? last.ours : shared;
   if (base) await store.setRef(SHARED, base); else await store.deleteRefs([SHARED]);
-  await writeSharing(repo.gitDir, { ...sharing, last: undefined, again });
+  await writeSharing(repo.gitDir, { ...sharing, last: undefined, undone: [...undone, it] });
   return { ...done, before };
 }, { onProgress }));
 

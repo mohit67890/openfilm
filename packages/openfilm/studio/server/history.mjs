@@ -340,7 +340,7 @@ export function log(root, { limit = 50, deleted = false, includeDeletedCount = f
       list = (await Promise.all(recoverable.map((id) => repo.store.commit(id)))).filter((c) => c != null).sort((a, b) => b.at - a.at);
     } else list = inOrder(await everyVersion(repo)).filter((c) => !removed.has(c.oid));
     const before = shownBefore(removed);
-    const sent = await readSharing(repo.gitDir) ? await repo.store.reach([await repo.store.ref(SHARED)].filter((oid) => oid != null)) : null;
+    const sharing = await readSharing(repo.gitDir), sent = sharing ? await repo.store.reach([await repo.store.ref(SHARED)].filter((oid) => oid != null)) : null;
     const versions = list.slice(0, limit).map((c) => {
       const { kind, own } = kindOf(c);
       const told = toldIn(c.body);
@@ -348,7 +348,8 @@ export function log(root, { limit = 50, deleted = false, includeDeletedCount = f
       const version = {
         commit: c.oid, parents: deleted ? c.parents : [...new Set(c.parents.flatMap(before))], at: c.at, kind, name: names.get(c.oid) ?? own,
         restored: /^Openfilm-Restored: ([0-9a-f]+)$/m.exec(c.body)?.[1] ?? null, ...(told ? { told } : {}),
-        ...(c.by ? { by: c.by } : {}), ...(sent ? { shared: sent.has(c.oid) } : {}),
+        /* one saved here as a sync began is called the person's own */
+        ...(c.by && !(kind === 'sync' && c.by === sharing?.name) ? { by: c.by } : {}), ...(sent ? { shared: sent.has(c.oid) } : {}),
       };
       if (deleted) version.deletedAt = removed.get(c.oid)?.at;
       return version;

@@ -602,14 +602,15 @@ const swap = (f) => new Map([['', f], [f, '']]);
 
 /**
  * The project's films (their texts, by folder: '' the main one's) as they read once those in `to` are in the folder it
- * says: their files named again from there, and the clips that play them following them.
- * @param {Map<string, string>} texts @param {Map<string, string>} to @returns {Map<string, string>}
+ * says: their files named again from there, and the clips that play them following them. `along`: the files that moved
+ * with their timeline, by path, which it names as before.
+ * @param {Map<string, string>} texts @param {Map<string, string>} to @param {Map<string, string>} [along] @returns {Map<string, string>}
  */
-function movedFilms(texts, to) {
+function movedFilms(texts, to, along = new Map()) {
   const films = new Map([...to].map(([from, at]) => [filmOf(from), filmOf(at)]));
   return new Map([...texts].map(([folder, text]) => {
-    const now = to.get(folder) ?? folder;
-    return [now, repointedFilms(movedFilmText(text, folder, now), now, films)];
+    const now = to.get(folder) ?? folder, whole = now !== folder && [...along.keys()].some((path) => path.startsWith(`${folder}/`));
+    return [now, repointedFilms(whole ? text : movedFilmText(text, folder, now), now, whole ? films : new Map([...films, ...along]))];
   }));
 }
 
@@ -626,9 +627,9 @@ function movedIndex(index, places, to, mainName = '') {
   for (const [from, at] of to) {
     const name = from ? index.names[from] ?? from.slice(TIMELINES.length + 1) : was ?? (mainName ? timelineName(mainName) : undefined);
     if (!at) main = name; else if (name !== undefined) names[at] = name;
-    if (cameOf(index, from) !== at) came[at] = cameOf(index, from);
+    if (cameOf(index, from) !== at) came[at] = cameOf(index, from); else delete came[at];
   }
-  return { ...rest, ...(main === undefined ? {} : { main }), names, order: [...new Set(places.map((at) => to.get(at) ?? at))], ...(Object.keys(came).length ? { came } : {}) };
+  return { ...rest, ...(main === undefined ? {} : { main }), names, order: [...new Set(places.map((at) => to.get(at) ?? at))], ...(before || Object.keys(came).length ? { came } : {}) };
 }
 
 /** Which timeline is in `folder`: where it was at first. @param {TimelineIndex} index @param {string} folder */
@@ -651,26 +652,65 @@ function whereOf({ paths }, index) {
 }
 
 /**
+ * Which timeline is in each folder of a side whose list does not say it: an OpenFilm that does not know this wrote it, or it
+ * is from before one was moved. Each is the one of `before` it has most of the clips of, then the name, then the folder.
+ * ponytail: one made there with all else new, made the main one, and the old main one deleted, is taken for the old one,
+ * and asked about as that.
+ * @param {Side} side @param {TimelineIndex} index @param {Side} before @param {TimelineIndex} was @returns {Promise<Record<string, string>>}
+ */
+async function cameAgain(side, index, before, was) {
+  const called = (/** @type {TimelineIndex} */ of, /** @type {string} */ folder) => (folder ? of.names[folder] ?? folder.slice(TIMELINES.length + 1) : of.main ?? '');
+  const clips = async (/** @type {Side} */ of, /** @type {string} */ folder) => ({ folder, ids: new Set([...(await of.read(filmOf(folder)) ?? '').matchAll(/\sid="([^"]*)"/g)].map(([, id]) => id)) });
+  /** where each one is, by which it is: what the list does say stays @type {Map<string, string>} */
+  const got = new Map(Object.entries(index.came ?? {}).map(([folder, which]) => [which, folder]));
+  const own = [...whereOf(before, was)].filter(([which]) => !got.has(which)), here = [...whereOf(side, { ...index, came: undefined }).values()].filter((folder) => !index.came?.[folder]);
+  const [now, then] = await Promise.all([Promise.all(here.map((folder) => clips(side, folder))), Promise.all(own.map(async ([which, folder]) => ({ which, ...await clips(before, folder) })))]);
+  const pairs = now.flatMap((a) => then.map((b) => ({ at: a.folder, which: b.which, like: [...a.ids].filter((id) => b.ids.has(id)).length / (Math.min(a.ids.size, b.ids.size) || 1) + (called(index, a.folder) === called(was, b.folder) ? 0.5 : 0) + (a.folder === b.folder ? 0.25 : 0) })));
+  /** @type {Set<string>} */
+  const found = new Set();
+  for (const { at, which, like } of pairs.sort((a, b) => b.like - a.like)) if (like >= 0.5 && !found.has(at) && !got.has(which)) { found.add(at); got.set(which, at); }
+  /* one that is like none was where it is, or, when that is another's, where that one is */
+  for (const folder of here) if (!found.has(folder)) { let which = folder; while (got.has(which)) which = /** @type {string} */ (got.get(which)); got.set(which, folder); }
+  const came = { ...index.came };
+  for (const [which, folder] of got) if (which !== folder) came[folder] = which;
+  return came;
+}
+
+/**
  * Two people's films, and the one both started from, with each timeline in the same folder in all three: making another one
  * the main one swaps the folders of two films, and a new one may be where one that was deleted was; what the other person
  * did in any of them has to follow it. They are laid out as theirs are when they moved any, else as ours; one that has no
- * place there gets a folder of its own. Two new ones of one name stay as they are (history-join.mjs apart).
- * → the texts that are others then, by path (null: none there), and where the timeline in a folder is in one of the sides
- * as it was; null: nobody moved any, or it cannot be told.
- * @param {{ base: Side, ours: Side, theirs: Side }} sides
- * @returns {Promise<{ base: Map<string, string | null>, ours: Map<string, string | null>, theirs: Map<string, string | null>, at: (side: 'ours' | 'theirs', folder: string) => string } | null>}
+ * place there gets a folder of its own, with all that is in its folder. Two new ones of one name stay as they are
+ * (history-join.mjs apart). Others (versions from before) are laid out as those are.
+ * → for each the texts that are others then, by path (null: none there), and the files that are elsewhere; and where the
+ * timeline in a folder is in one of the sides as it was. Null: nobody moved any, or it cannot be told.
+ * @param {Side[]} all   what both started from, ours, theirs, and any others
+ * @returns {Promise<{ sides: { texts: Map<string, string | null>, files: Map<string, string> }[], at: (side: number, folder: string) => string } | null>}
  */
-export async function alignedTimelines(sides) {
-  const all = [sides.base, sides.ours, sides.theirs];
+export async function alignedTimelines(all) {
   const index = await Promise.all(all.map(async ({ read }) => indexIn(await read(INDEX))));
+  /* whoever moves one says so of the main one; one that does not, though another version does, may not know of it */
+  const unsaid = index.map((of) => !of.came?.['']);
+  const says = [2, 1].find((i) => !unsaid[i]);
+  if (unsaid[0] && says) index[0].came = await cameAgain(all[0], index[0], all[says], index[says]);
+  for (const i of index.keys()) {
+    if (!i || !unsaid[i]) continue;
+    const came = await cameAgain(all[i], index[i], all[0], index[0]);
+    unsaid[i] = Boolean(index[0].came || Object.keys(came).length);
+    if (unsaid[i]) index[i].came = came;
+  }
   const where = all.map((side, i) => whereOf(side, index[i])), [base, ours, theirs] = where;
   /* a disk may take two names that differ by capitals or accents for one */
   const plain = (/** @type {string} */ folder) => folder.normalize('NFC').toLowerCase();
   const there = new Map([...base].map(([which, folder]) => [plain(folder), which]));
   const moved = (/** @type {Map<string, string>} */ side) => [...side].some(([which, folder]) => (base.get(which) ?? folder) !== folder || (there.get(plain(folder)) ?? which) !== which);
-  if (!moved(ours) && !moved(theirs)) return null;
+  /* no timeline in two folders, no folder with two */
+  const [spots, held] = [new Map(), new Map()], first = (/** @type {Map<string, string>} */ of, /** @type {string} */ key, /** @type {string} */ is) => { if (!of.has(key)) of.set(key, is); return of.get(key) === is; };
+  if (where.map((side) => [...side].every(([which, folder]) => first(spots, which, folder) && first(held, plain(folder), which))).every(Boolean) && !unsaid.some((is, i) => i && is)) return null;
   const as = moved(theirs) ? theirs : ours, to = new Map(as);
   const taken = new Map([...as].map(([which, folder]) => [plain(folder), which]));
+  /** the timelines all of whose folder goes with them */
+  const whole = new Set();
   const named = new Set(all.flatMap(({ paths }) => paths.map((path) => plain(path.split('/').slice(0, 2).join('/')))));
   for (const [i, side] of where.entries()) for (const [which, folder] of side) {
     if (to.has(which)) continue;
@@ -681,14 +721,33 @@ export async function alignedTimelines(sides) {
       const stem = folder || `${TIMELINES}/${folderStem(index[i].main ?? '')}`;
       for (let n = 2; ; n += 1) { at = `${stem}-${n}`; if (!taken.has(plain(at)) && !named.has(plain(at))) break; }
       taken.set(plain(at), which);
+      whole.add(which);
     }
     to.set(which, at);
   }
+  /* one that is in another folder in one of them, with what was in its own */
+  const inside = (/** @type {Side} */ { paths }, /** @type {string} */ folder) => paths.filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1)).filter((rest) => rest !== FILM_FILE && !OWN_STATE.includes(rest));
+  for (const [i, side] of where.entries()) for (const [which, folder] of side) {
+    const at = to.get(which);
+    if (!folder || !at || at === folder || whole.has(which)) continue;
+    /* what it has where it goes to, and what another one has where it was */
+    const there = new Set(all.flatMap((other, n) => [...where[n].get(which) === at ? inside(other, at) : [], ...where[n].get(which) !== folder && [...where[n].values()].includes(folder) ? inside(other, folder) : []]));
+    if (inside(all[i], folder).some((rest) => there.has(rest))) whole.add(which);
+  }
   const ways = where.map((side) => new Map([...side].flatMap(([which, folder]) => (to.get(which) === folder ? [] : [[folder, /** @type {string} */ (to.get(which))]]))));
-  const now = await Promise.all(all.map((side, i) => movedTimelines(side, index[i], ways[i])));
-  if (now.some((texts) => !texts)) return null;
-  const [inBase, inOurs, inTheirs] = /** @type {Map<string, string | null>[]} */ (now);
-  return { base: inBase, ours: inOurs, theirs: inTheirs, at: (side, folder) => [...ways[side === 'ours' ? 1 : 2]].find(([, at]) => at === folder)?.[0] ?? folder };
+  const along = where.map((side, i) => new Map([...side].flatMap(([which, folder]) => {
+    const at = to.get(which);
+    return folder && at && at !== folder && whole.has(which) ? inside(all[i], folder).map((rest) => /** @type {[string, string]} */ ([`${folder}/${rest}`, `${at}/${rest}`])) : [];
+  })));
+  const now = await Promise.all(all.map((side, i) => movedTimelines(side, index[i], ways[i], along[i])));
+  /** @type {{ texts: Map<string, string | null>, files: Map<string, string> }[]} */
+  const out = [];
+  for (const [i, texts] of now.entries()) {
+    if (!texts) return null;
+    if ((i ? unsaid[i] : index[0].came) && !texts.has(INDEX)) texts.set(INDEX, indexText(index[i]));
+    out.push({ texts, files: along[i] });
+  }
+  return { sides: out, at: (side, folder) => [...ways[side]].find(([, at]) => at === folder)?.[0] ?? folder };
 }
 
 /**
@@ -706,7 +765,13 @@ export async function mendedTimelines(side, base) {
     if (folder) index.names[folder] ||= was.names[folder]; else index.main ||= was.main;
     if (cameOf(index, folder) !== cameOf(was, folder)) index.came = { ...index.came, [folder]: cameOf(was, folder) };
   }
-  if (side.paths.includes(FILM_FILE)) return indexText(index) !== text ? new Map([[INDEX, indexText(index)]]) : null;
+  /** markers and settings of a timeline that is not in it @type {Map<string, string | null>} */
+  const out = new Map();
+  for (const path of side.paths) {
+    const folder = path.startsWith(`${TIMELINES}/`) && path.split('/').slice(0, 2).join('/');
+    if (folder && !folders.includes(folder) && OWN_STATE.includes(path.slice(folder.length + 1))) out.set(path, null);
+  }
+  if (side.paths.includes(FILM_FILE)) return (indexText(index) !== text ? out.set(INDEX, indexText(index)) : out).size ? out : null;
   const first = tabsOf(index, folders).find((folder) => folder);
   if (!first) {
     const all = base.paths.filter((path) => path === FILM_FILE || TIMELINE_FILM.test(path)).map((path) => path.slice(0, -FILM_FILE.length));
@@ -714,15 +779,16 @@ export async function mendedTimelines(side, base) {
     return new Map(await Promise.all(paths.map(async (path) => /** @type {[string, string | null]} */ ([path, await base.read(path)]))));
   }
   const now = await movedTimelines(side, index, new Map([[first, '']]));
+  if (!now) return null;
   /* the markers and settings of the one that is gone */
-  for (const file of OWN_STATE) now?.set(`${first}/${file}`, null);
-  return now;
+  for (const file of OWN_STATE) { if (!now.has(file)) now.set(file, null); now.set(`${first}/${file}`, null); }
+  return new Map([...out, ...now]);
 }
 
 const TIMELINE_FILM = new RegExp(`^(${TIMELINES}/[^/]+)/film\\.html$`);
 
-/** The texts that are others, by path, once the timelines of `to` are in the folder it says; null: one cannot be read. @param {Side} side @param {TimelineIndex} index @param {Map<string, string>} to */
-async function movedTimelines({ paths, read }, index, to) {
+/** The texts that are others, by path, once the timelines of `to` are in the folder it says (`along`: see movedFilms); null: one cannot be read. @param {Side} side @param {TimelineIndex} index @param {Map<string, string>} to @param {Map<string, string>} [along] */
+async function movedTimelines({ paths, read }, index, to, along) {
   /** @type {Map<string, string | null>} */
   const changed = new Map();
   if (!to.size) return changed;
@@ -737,7 +803,7 @@ async function movedTimelines({ paths, read }, index, to) {
   }
   const own = (/** @type {string} */ folder) => OWN_STATE.map((file) => (folder ? `${folder}/${file}` : file));
   for (const from of to.keys()) for (const path of [filmOf(from), ...own(from)]) changed.set(path, null);
-  for (const [folder, text] of movedFilms(texts, to)) if (changed.has(filmOf(folder)) || text !== texts.get(folder) || [...to.values()].includes(folder)) changed.set(filmOf(folder), text);
+  for (const [folder, text] of movedFilms(texts, to, along)) if (changed.has(filmOf(folder)) || text !== texts.get(folder) || [...to.values()].includes(folder)) changed.set(filmOf(folder), text);
   for (const [from, at] of to) for (const [i, path] of own(from).entries()) if (paths.includes(path)) changed.set(own(at)[i], await read(path));
   return changed.set(INDEX, indexText(movedIndex(index, tabsOf(index, [...texts.keys()].filter((folder) => folder)), to)));
 }

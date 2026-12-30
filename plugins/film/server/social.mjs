@@ -13,7 +13,8 @@ import { compoundOuter } from './parts.mjs';
 
 export const SOCIAL_FILE = `${TOOL_DIR}/social.json`;
 /** How many titles, and the most characters of one and of the description (plugin.json says the same to agents). */
-const TITLES = 3, TITLE_MAX = 300, DESCRIPTION_MAX = 10_000;
+export const TITLES = 3;
+const TITLE_MAX = 300, DESCRIPTION_MAX = 10_000;
 
 /** @typedef {{ titles: string[], description: string }} Social */
 
@@ -22,13 +23,16 @@ const lineOf = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '
 /** @param {unknown} v */
 const textOf = (v) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : '');
 
+/** @param {any} raw @returns {Social} */
+export const socialIn = (raw) => ({ titles: (Array.isArray(raw?.titles) ? raw.titles : []).map(lineOf).filter(Boolean).slice(0, TITLES), description: textOf(raw?.description) });
+
 /** What the project's file says; nothing where it has none, or a damaged one; one that cannot be read now throws. @param {string} root @returns {Promise<Social>} */
 export async function readSocial(root) {
   const text = await readStore(join(compoundOuter(root), SOCIAL_FILE));
   /** @type {any} */
   let raw = null;
   try { raw = JSON.parse(text ?? 'null'); } catch { /* damaged: nothing */ }
-  return { titles: (Array.isArray(raw?.titles) ? raw.titles : []).map(lineOf).filter(Boolean).slice(0, TITLES), description: textOf(raw?.description) };
+  return socialIn(raw);
 }
 
 /** Its titles (all of them, an empty one left out) or its description changed, what is not given kept. @param {string} root @param {Record<string, unknown>} patch @returns {Promise<Social>} */

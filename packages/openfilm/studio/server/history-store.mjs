@@ -25,7 +25,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, readFileSync, realpathSync, statSync } from 'node:fs';
 import { chmod, copyFile, link, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, statfs, symlink, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { folderIn, removeFile, replaceFile, tellGone, tempPath, whenFree, writeAtomic } from './atomic.mjs';
 import { CLONE_MIN_BYTES, LEAVE_IN_PLACE, cloneOnly, eachLimited, macClones } from './clone.mjs';
@@ -1003,6 +1003,22 @@ export async function lookBefore(repo, todo, { was, goes, damagedToo = false }) 
 }
 
 /**
+ * The folders `todo` is written in that are there under other capitals (they stayed for what no version holds, and most
+ * disks take both for one): by the name the version gives them, else its files would all be found renamed.
+ * @param {Repo} repo @param {Version} version @param {Todo[]} todo
+ */
+async function foldersNamed(repo, version, todo) {
+  const dirs = new Set(todo.flatMap(({ rel }) => rel.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'))));
+  for (const dir of [...dirs].sort((a, b) => a.length - b.length)) {
+    const at = join(repo.root, dir);
+    if (!(await lstat(at).catch(() => null))?.isDirectory()) continue;
+    const now = basename(await realpath(at)), under = dir.slice(0, -basename(dir).length) + now;
+    if (under === dir || [...version.keys()].some((rel) => rel.startsWith(`${under}/`))) continue;
+    await whenFree(() => rename(join(repo.root, under), at)).catch(() => {});
+  }
+}
+
+/**
  * Put `version`'s files in the folder, those of `paths` only (all by default), each only when it differs: blobs from git,
  * media from the store (or from a file with the same content, when the store has none: `aside`, files of the folder set
  * aside for that, and the folders `also`). Nothing else is touched, and nothing is deleted. `over`: called with the path
@@ -1034,6 +1050,7 @@ export async function writeFiles(repo, version, { paths, progress, also = [], as
   /** @type {Todo[]} */
   const later = [];
   let done = 0;
+  await foldersNamed(repo, version, todo);
   await eachLimited(todo, 6, async (one) => {
     if (!(await put(one))) { if (one.entry.media) later.push(one); else missing.push(one.rel); }
     progress?.({ phase: 'write', done: ++done, total: todo.length });

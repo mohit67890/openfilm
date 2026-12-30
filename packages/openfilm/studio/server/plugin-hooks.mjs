@@ -39,9 +39,10 @@
  *                                            film's: a timeline's, not `timelines`): two of one name are two things
  *   renamed(path, text, to, by) → string | null   its own state, once a part is in the folder `to` beside another's of the
  *                                            same name: the part called so that it is told apart (`by`: whose it is)
- *   aligned({ base, ours, theirs }) → object | null   two people's versions and the one both began with, when one of them
- *                                            moved its parts between folders: the texts to read in place of theirs, so that
- *                                            each part is in the same folder in all three (null: none moved)
+ *   aligned(sides)        → object | null    versions of one project (what two people began with, ours, theirs, and any
+ *                                            others), when one of them moved its parts between folders: for each the texts to
+ *                                            read in place of its own (null: none there) and the files that are elsewhere, so
+ *                                            that each part is in the same folder in all (null: none moved)
  *   mended(side, base)    → Map<path, string | null> | null   the version made of two people's, and the one both began with
  *                                            (each { paths, read }): the texts to put in it (null: none there) for it to
  *                                            be whole, when one of them deleted what the other's work is kept of
@@ -148,7 +149,7 @@ import { madeByPrograms, noteFromPrograms, noteSaidByPrograms, programHistoryHoo
  *   scope?: (root: string) => { part: string | null, main: string, parts: number } | null,
  *   unsaid?: (path: string) => boolean,
  *   join?: (path: string, base: string | null, ours: string, theirs: string) => string | null,
- *   aligned?: (sides: Record<'base' | 'ours' | 'theirs', { paths: string[], read: (path: string) => Promise<string | null> }>) => Promise<{ base: Map<string, string | null>, ours: Map<string, string | null>, theirs: Map<string, string | null>, at: (side: 'ours' | 'theirs', folder: string) => string } | null>,
+ *   aligned?: (sides: { paths: string[], read: (path: string) => Promise<string | null> }[]) => Promise<{ sides: { texts: Map<string, string | null>, files: Map<string, string> }[], at: (side: number, folder: string) => string } | null>,
  *   mended?: (side: { paths: string[], read: (path: string) => Promise<string | null> }, base: { paths: string[], read: (path: string) => Promise<string | null> }) => Promise<Map<string, string | null> | null>,
  *   folders?: (path: string) => string[],
  *   renamed?: (path: string, text: string, to: string, by: string) => string | null,

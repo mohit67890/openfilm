@@ -425,13 +425,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     await tellPlugins('created', [project.path, {}]);
     return project;
   }, signedIn: async () => Boolean(await githubToken()), shared: async (url, name, footage, onProgress) => {
-    if (!(await isShared(url))) return null;
+    /* what went wrong, by its code: the page says it in the person's language, and what to do about it */
+    const known = (/** @type {unknown} */ e) => { throw e instanceof HistoryError && e.code ? Object.assign(new FetchError(e.message, e.status, e.code), { told: e.extra }) : e; };
+    if (!(await isShared(url).catch(known))) return null;
     /* its footage is on a shared disk: where that is here, the person says first */
     if (!footage) throw new FetchError('The footage of this film is on a shared disk: choose its folder.', 409, 'footage');
     const project = await createProject(name, async (folder) => {
       await openShared(folder, { url, footage, onProgress: ({ phase, done, total }) => onProgress(phase === 'get'
         ? { phase: 'download', bytes: done, total, percent: total ? Math.floor((done / total) * 100) : null } : { phase: 'checkout', percent: total ? Math.floor((done / total) * 100) : null }) })
-        .catch((e) => { throw e instanceof HistoryError && e.code ? Object.assign(new FetchError(e.message, e.status, e.code), { told: e.extra }) : e; });
+        .catch(known);
     });
     await tellPlugins('created', [project.path, {}]);
     return project;

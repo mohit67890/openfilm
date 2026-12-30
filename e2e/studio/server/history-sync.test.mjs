@@ -33,6 +33,7 @@ const page = (id, at, src) => `  <iframe id="${id}" src="${src}#t=0,3" at="${at}
 const still = (id, at, src) => `  <img id="${id}" src="${src}#t=0,3" at="${at}">`;
 /** The file a clip of the timeline in `folder` plays, by its path in the project. */
 const plays = (root, folder, id) => join(folder, new RegExp(`id="${id}" src="([^"#]+)`).exec(read(root, join(folder, 'film.html')))?.[1] ?? '?');
+const marks = (root, folder) => { const path = join(folder, '.openfilm/markers.json'); return existsSync(join(root, path)) ? json(root, path).map((m) => m.name) : []; };
 const answer = ({ conflicts }, keep) => ({ choices: conflicts.flatMap((c) => c.files.map((f) => ({ ...f, keep }))) });
 const code = (want) => (e) => { assert.equal(e.code, want, e.stack); return true; };
 /** Every file of a project's folder but Studio's own at the top, by its path. */
@@ -144,6 +145,24 @@ test('both give a new thing one name: each has both, their own beside the other\
   assert.deepEqual((await sync(him)).renamed, [{ from: 'shot.mp4', to: 'shot-2.mp4' }]);
   await sync(her);
   for (const root of [her, him]) assert.deepEqual([read(root, plays(root, '', 'one')), read(root, plays(root, 'timelines/Clip 2', 'a')), (await status(root)).changes], ['another take', 'a shot', null]);
+});
+
+test('footage one replaced under its name, while the other put the old one in a timeline: that plays what it did, beside the new', async () => {
+  const { ana, bo } = await pair();
+  put(ana, 'assets/shot.mp4', 'shot again');
+  swap(ana, 'film.html', 'at="10"', 'at="12"');
+  put(bo, TAB, film(clip('a', 0, '../../assets/tab.mp4'), clip('b', 10, '../../assets/shot.mp4')));
+  await sync(ana);
+  const { renamed } = await sync(bo);
+  await sync(ana);
+  assert.deepEqual(renamed, [{ from: 'shot.mp4', to: 'shot-2.mp4' }]);
+  for (const root of [ana, bo]) assert.deepEqual([read(root, plays(root, '', 'one')), read(root, plays(root, 'timelines/Clip 2', 'b'))], ['shot again', 'a shot']);
+  /* replaced where both have it, it is the new one for both */
+  put(ana, 'assets/tab.mp4', 'tab again');
+  await sync(ana);
+  swap(bo, 'film.html', 'at="12"', 'at="13"');
+  assert.equal((await sync(bo)).renamed, undefined);
+  assert.equal(read(bo, plays(bo, 'timelines/Clip 2', 'a')), 'tab again');
 });
 
 test('a new timeline in the folder of one that was deleted, or of its name, is another: the other person\'s work never meets it', async () => {
@@ -274,7 +293,7 @@ test('a timeline made the main one by one while the other edits: each edit stays
   await sync(ana);
   await sync(bo, answer(await sync(bo), 'mine'));
   await sync(ana);
-  for (const root of [ana, bo]) assert.deepEqual([(await listTimelines(root)).map((t) => [t.name, t.main]), at(root, 'film.html', 'two')], [[['Whole', true]], 11]);
+  for (const root of [ana, bo]) assert.deepEqual([(await listTimelines(root)).map((t) => [t.name, t.main]), at(root, 'film.html', 'two'), marks(root, '')], [[['Whole', true]], 11, []]);
   /* neither changed anything in the one they kept: no film would be left, so both stay, by their names */
   const { ana: her, bo: him } = await pair();
   await makeMainTimeline(her, 'timelines/Clip 2');
@@ -284,6 +303,26 @@ test('a timeline made the main one by one while the other edits: each edit stays
   for (const root of [her, him]) {
     const has = Object.fromEntries((await listTimelines(root)).map((t) => [t.name, t.folder]));
     assert.deepEqual([Object.keys(has).sort(), read(root, plays(root, has.Whole, 'one')), read(root, plays(root, has.Second, 'a'))], [['Second', 'Whole'], 'a shot', 'only the second timeline has this']);
+  }
+});
+
+test('an OpenFilm that does not know which timeline is in a folder writes their list: the others\' work still meets the right one', async () => {
+  const older = (root) => { const { came: _came, ...list } = json(root, '.openfilm/timelines.json'); put(root, '.openfilm/timelines.json', JSON.stringify(list)); };
+  /* it was made the main one here, and only named there since; or it was made the main one there */
+  for (const where of ['here', 'there']) {
+    const { ana, bo } = await pair();
+    await makeMainTimeline(ana, 'timelines/Clip 2');
+    if (where === 'here') { await sync(ana); await sync(bo); await renameTimeline(ana, 'timelines/Clip 2', 'All of it'); }
+    older(ana);
+    await sync(ana);
+    const [second, whole] = where === 'here' ? ['film.html', TAB] : [TAB, 'film.html'];
+    swap(bo, second, 'at="10"', 'at="14"');
+    swap(bo, whole, 'at="10"', 'at="11"');
+    for (const root of [bo, ana]) assert.ok('sent' in await sync(root), 'nothing to ask');
+    for (const root of [ana, bo]) {
+      assert.deepEqual((await listTimelines(root)).map((t) => [t.name, t.main]), [[where === 'here' ? 'All of it' : 'Whole', false], ['Second', true]]);
+      assert.deepEqual([at(root, 'film.html', 'b'), at(root, TAB, 'two'), marks(root, '')], [14, 11, ['look here']]);
+    }
   }
 });
 
@@ -358,7 +397,7 @@ test('one timeline changed by both is asked about with nothing touched, never jo
   assert.equal(asked.conflicts[0].folder, '');
   await sync(bo, { choices: asked.conflicts[0].files.map((f) => ({ ...f, keep: 'theirs' })) });
   assert.deepEqual([at(bo, 'film.html', 'two'), /volume="0.5"/.test(read(bo, 'film.html'))], [10, true]);
-  const kept = (await log(bo)).versions.filter((v) => v.by === 'Bo');
+  const kept = (await log(bo)).versions.filter((v) => v.kind === 'sync' && !v.by);
   assert.ok(kept.some((v) => git(bo, 'show', `${v.commit}:film.html`).includes('at="11"')), 'Bo\'s own is there to go back to');
   await sync(ana);
   assert.deepEqual(files(ana), files(bo));
@@ -411,6 +450,23 @@ test('markers, names of timelines and what the film is posted with, both changed
   assert.deepEqual(json(bo, M).map((m) => m.name).sort(), ['Ana\'s', 'Bo\'s', 'look here']);
   assert.deepEqual(json(bo, I).names, { 'timelines/Clip 2': 'The storm', 'timelines/Teaser': 'Teaser' });
   assert.deepEqual(json(bo, I).order, ['timelines/Clip 2', '', 'timelines/Teaser']);
+  /* each wrote a title and other words: none are lost */
+  await sync(ana);
+  await writeSocial(ana, { titles: ['A title', 'Ana\'s title'], description: 'Some words, and Ana\'s' });
+  await writeSocial(bo, { titles: ['A title', 'Bo\'s title'], description: 'Bo\'s own words' });
+  await sync(ana);
+  await sync(bo);
+  const { titles, description } = json(bo, S);
+  assert.deepEqual([titles.sort(), description.split('\n\n').sort()], [['A title', 'Ana\'s title', 'Bo\'s title'], ['Bo\'s own words', 'Some words, and Ana\'s']]);
+  /* markers added to a timeline the other deleted are a reason to ask, and come back with it, not on their own */
+  put(bo, M, JSON.stringify([...json(bo, M), { id: 'm9', t: 9, name: 'late', color: 'red' }]));
+  await sync(ana);
+  await deleteTimeline(ana, 'timelines/Clip 2');
+  await sync(ana);
+  const asked = await sync(bo);
+  assert.deepEqual(asked.conflicts.map((c) => [c.name, c.gone]), [['The storm', 'theirs']]);
+  await sync(bo, answer(asked, 'theirs'));
+  assert.ok(!existsSync(join(bo, M)));
 });
 
 test('what the person changed in Studio before does not come back over the other\'s newer work, in any timeline or cover', async () => {
@@ -445,7 +501,11 @@ test('a sync taken back is the film as it was, unsaved work too; the next brings
   assert.equal((await sharingStatus(bo)).undo, true);
   /* not once the person went on: that would go with it */
   swap(bo, TAB, 'at="14"', 'at="15"');
-  await assert.rejects(undoSync(bo), code('since'));
+  /* what it was before is one of the person's own versions, and is named to be gone back to */
+  await assert.rejects(undoSync(bo), (e) => code('since')(e) && assert.ok(e.extra.from) === undefined);
+  const own = await undoSync(bo).then(() => null, (e) => e.extra.from), before = (await log(bo)).versions.find((v) => v.commit === own);
+  assert.deepEqual([before.kind, before.by, at(bo, 'film.html', 'two')], ['sync', undefined, 12]);
+  assert.match(git(bo, 'show', `${own}:film.html`), /id="two"[^>]*at="10"/);
   swap(bo, TAB, 'at="15"', 'at="14"');
   await undoSync(bo);
   assert.deepEqual(files(bo), was);
@@ -509,6 +569,37 @@ test('a choice taken back is asked anew, whatever was chosen, also once more has
     assert.deepEqual([at(ana, 'film.html', 'two'), at(ana, TAB, 'b')], [11, more ? 15 : 10]);
     assert.deepEqual(files(ana), files(bo));
   }
+});
+
+test('a sync taken back, and the other went on from it: what is kept then is kept, and what they deleted is asked about', async () => {
+  const { ana, bo } = await pair();
+  swap(ana, TAB, 'at="10"', 'at="12"');
+  await sync(ana);
+  swap(bo, TAB, 'at="10"', 'at="14"');
+  await sync(bo, answer(await sync(bo), 'mine'));
+  await undoSync(bo);
+  swap(ana, TAB, 'at="12"', 'at="13"');
+  await sync(ana, answer(await sync(ana), 'mine'));
+  const asked = await sync(bo);
+  assert.deepEqual(asked.conflicts.map((c) => c.name), ['Second']);
+  await sync(bo, answer(asked, 'mine'));
+  assert.equal(at(bo, TAB, 'b'), 14);
+  await sync(ana);
+  assert.deepEqual(files(ana), files(bo));
+  /* one deleted it, the other kept hers, took that back, and has nothing new in it any more: his is not back by itself */
+  await deleteTimeline(bo, 'timelines/Clip 2');
+  await sync(bo);
+  swap(ana, TAB, 'at="14"', 'at="15"');
+  await sync(ana, answer(await sync(ana), 'mine'));
+  await undoSync(ana);
+  swap(ana, TAB, 'at="15"', 'at="14"');
+  await sync(bo);
+  swap(bo, TAB, 'at="15"', 'at="50"');
+  await sync(bo);
+  const again = await sync(ana);
+  assert.deepEqual(again.conflicts?.map((c) => c.name), ['Second']);
+  await sync(ana, answer(again, 'theirs'));
+  assert.equal(at(ana, TAB, 'b'), 50);
 });
 
 test('a timeline kept deleted, that taken back, and theirs kept in the end: it is there once', async () => {
@@ -707,15 +798,27 @@ test('the repository has the edits alone: no video, sound or picture is ever in 
   await saveVersion(cy);
   const env = { ...process.env, GIT_INDEX_FILE: join(dir, 'index'), GIT_AUTHOR_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@x', GIT_COMMITTER_NAME: 'x', GIT_COMMITTER_EMAIL: 'x@x' };
   const of = (...args) => execFileSync('git', ['--git-dir', join(cy, '.openfilm/history'), ...args], { env, encoding: 'utf8' }).trim();
-  of('read-tree', 'main');
-  of('update-index', '--cacheinfo', `100644,${of('hash-object', '-w', join(cy, 'assets/rare.mxf'))},assets/rare.mxf`);
-  of('update-ref', 'refs/heads/main', of('commit-tree', of('write-tree'), '-m', 'Saved\n\nOpenfilm-Version: saved'));
+  const earlier = (...more) => {
+    of('read-tree', 'main');
+    of('update-index', '--cacheinfo', `100644,${of('hash-object', '-w', join(cy, 'assets/rare.mxf'))},assets/rare.mxf`);
+    of('update-ref', 'refs/heads/main', of('commit-tree', of('write-tree'), '-m', 'Saved\n\nOpenfilm-Version: saved', ...more));
+  };
+  earlier();
   const had = (await log(cy)).versions[0].commit;
   await shareAt(cy, { url: hub2, name: 'Cy', footage });
   assert.equal((await sync(cy)).sent, 1);
   assert.ok(!execFileSync('git', ['--git-dir', hub2, 'cat-file', '--batch-all-objects', '--batch'], { encoding: 'latin1' }).includes('a short clip'));
   assert.ok((await log(cy)).versions.some((v) => v.commit === had), 'that version is there still');
   assert.equal((await status(cy)).changes, null);
+  /* and once more, with others in it by now: it goes on from what is shared, and takes nobody back */
+  const di = join(dir, 'di');
+  mkdirSync(join(di, '.openfilm'), { recursive: true });
+  await openShared(di, { url: hub2, name: 'Di', footage });
+  put(cy, 'film.html', film(clip('one', 0, 'assets/rare.mxf'), clip('two', 10, 'assets/rare.mxf')));
+  await saveVersion(cy);
+  earlier('-p', 'main');
+  assert.deepEqual(await sync(cy).then(({ sent, back }) => [sent, back]), [1, undefined]);
+  assert.deepEqual(await sync(di).then(({ got, back }) => [got, back, at(di, 'film.html', 'two')]), [1, undefined, 10]);
 });
 
 test('the shared disk not there: edits go and come all the same, new footage waits for it, and nothing is made in its place', async () => {
@@ -796,6 +899,17 @@ test('footage linked from the shared folder is the same file for both, never cop
   rmSync(join(raw, 'day1.mov'));
   for (const root of [ana, bo, ana]) await sync(root);
   for (const root of [ana, bo]) assert.deepEqual([realpathSync(join(root, 'assets/day2.mov')), (await status(root)).changes], [join(raw, 'monday/day2.mov'), null]);
+  /* one linked another under that name but for a capital, while the other put the first in a timeline: each plays its own */
+  for (const root of [ana, bo]) await sync(root);
+  const second = realpathSync(join(ana, 'assets/day2.mov'));
+  unlinkSync(join(ana, 'assets/day2.mov'));
+  symlinkSync(join(raw, 'day4.mov'), join(ana, 'assets/Day2.mov'));
+  for (const path of ['film.html', TAB]) put(ana, path, read(ana, path).replaceAll('assets/day2.mov', 'assets/Day2.mov'));
+  await sync(ana);
+  swap(bo, COVER, 'assets/cover.mp4', 'assets/day2.mov');
+  await sync(bo);
+  await sync(ana);
+  for (const root of [ana, bo]) assert.deepEqual([realpathSync(join(root, plays(root, 'timelines/Clip 2', 'a'))), realpathSync(join(root, plays(root, 'covers/Wide', 'c')))], [join(raw, 'day4.mov'), second]);
   /* from a disk the others do not have */
   use(bo, TAB, 'day3.mov', away);
   await assert.rejects(sync(bo), (e) => code('linked')(e) && assert.deepEqual(e.extra.files, ['assets/day3.mov']) === undefined);

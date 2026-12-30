@@ -175,7 +175,7 @@ export function ProjectHistoryControls({
   const dialogRef = React.useRef<unknown>(null);
   const status = state?.status;
   const changes = status?.changes;
-  const shared = useSharing({ projectId, projectName, history, unsaved: !!changes, say: setNotice });
+  const shared = useSharing({ projectId, projectName, history, unsaved: !!changes, say: setNotice, show: setSelected });
   dialogRef.current = dialog ?? shared.question;
   /* a sync that did not end is said again when the window is opened */
   const waits = React.useRef(shared.waits);

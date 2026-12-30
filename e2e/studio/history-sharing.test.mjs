@@ -252,6 +252,15 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   /* the window shows the film as it is now */
   await window.getByText('00:00 / 00:09', { exact: true }).waitFor();
   await shot('synced');
+  /* not over what was changed since: said, with the version from before it one press away */
+  await writeFile(join(root, TAB), film('../../', ['a', 0, 2]));
+  await press('Undo last sync');
+  await says(/You changed the film after that sync/);
+  await press('Show that version');
+  await shot('undo-refused');
+  await window.getByRole('button', { name: /^Yours, before syncing/, pressed: true }).waitFor();
+  await plays(window, 'ae');
+  await writeFile(join(root, TAB), film('../../', ['a', 0, 3], ['d', 4, 7]));
   await press('Undo last sync');
   await says('The film is as it was before the sync.');
   await has(root, 'film.html', 'ae');

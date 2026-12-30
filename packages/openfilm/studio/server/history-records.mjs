@@ -69,22 +69,23 @@ const SHARING = 'sharing.json';
 /**
  * Where the project is shared, and who the person here is there (history-sync.mjs); null: it is not.
  * `footage`: the folder on a shared disk its media goes through, where this computer has it.
- * `last`: the sync that can be taken back: the version it made (`to`), the film before it (`from`), our newest
- * version then (`ours`: `from`, but when what no version held was kept first), what both had come from (`base`), and what
- * it took in (`theirs`); `again`: as below, when it was done over.
- * `again`: syncs that were sent and then taken back here, the first one first. The shared film has what each made (`to`) of
- * ours and `theirs`, the first from `base`: the next does them over, so what was chosen can be chosen anew.
- * @typedef {{ base: string, steps: { theirs: string, to: string }[] }} Again
- * @typedef {{ url: string, name: string, footage?: string, last?: { to: string, from: string, ours: string, base: string | null, theirs?: string, again?: Again }, again?: Again }} Sharing
+ * `undone`: syncs that were taken back here, the first one first: each made `to` of `ours` and `theirs`, that both came
+ * from `base`, and called some things of ours another name (`moves`). The shared film may have what it made: the next sync
+ * then asks again what was asked.
+ * `last`: the sync that can be taken back, as those are; the film before it (`from`: `ours`, but when what no version held
+ * was kept first), what was shared as far as this computer knew (`shared`), and those taken back before it.
+ * @typedef {{ to: string, ours: string, theirs: string, base: string, moves: import('./history-join.mjs').Move[] }} TakenBack
+ * @typedef {{ url: string, name: string, footage?: string, last?: TakenBack & { from: string, shared: string | null, undone: TakenBack[] }, undone?: TakenBack[] }} Sharing
  * @param {string} gitDir @returns {Promise<Sharing | null>}
  */
 export const readSharing = (gitDir) => readRecord(gitDir, SHARING, (raw) => {
   if (typeof raw?.url !== 'string' || typeof raw.name !== 'string') throw new Error('sharing');
-  const { last, again } = raw;
-  return { url: raw.url, name: raw.name, ...(typeof raw.footage === 'string' ? { footage: raw.footage } : {}), ...(fullId(last?.to) && fullId(last.from) && fullId(last.ours) && (last.base === null || fullId(last.base)) ? { last } : {}),
-    ...(isAgain(again) ? { again } : {}) };
+  const { last, undone } = raw;
+  return { url: raw.url, name: raw.name, ...(typeof raw.footage === 'string' ? { footage: raw.footage } : {}), ...(isBack(last) && fullId(last.from) && (last.shared === null || fullId(last.shared)) && areBack(last.undone) ? { last } : {}),
+    ...(areBack(undone) ? { undone } : {}) };
 });
-const isAgain = (/** @type {any} */ a) => fullId(a?.base) && Array.isArray(a.steps) && a.steps.every((/** @type {any} */ s) => fullId(s?.theirs) && fullId(s?.to));
+const isBack = (/** @type {any} */ b) => [b?.to, b?.ours, b?.theirs, b?.base].every(fullId) && Array.isArray(b.moves);
+const areBack = (/** @type {any} */ all) => Array.isArray(all) && all.every(isBack);
 /** Whether it is shared, told at once. @param {string} gitDir */
 export const isSharing = (gitDir) => existsSync(join(gitDir, SHARING));
 /** @param {string} gitDir @param {Sharing | null} sharing */

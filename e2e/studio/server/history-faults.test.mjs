@@ -649,6 +649,25 @@ test('a file renamed only by the case of its letters, going back and on: it is t
   }
 });
 
+test('a folder renamed only by the case of its letters, with something in it no version holds: going back and on, it has its name then', async (t) => {
+  const root = project();
+  if (!existsSync(join(root, 'TITLE.html'))) return t.skip('a disk that tells the case of letters apart');
+  const put = (folder) => { writeFileSync(join(root, folder, 'card.html'), folder); writeFileSync(join(root, 'film.html'), film(`${folder}/card.html`)); };
+  mkdirSync(join(root, 'cards'));
+  put('cards');
+  const one = await saveVersion(root, { message: 'one' });
+  renameSync(join(root, 'cards'), join(root, 'Cards'));
+  put('Cards');
+  const two = await saveVersion(root, { message: 'two' });
+  mkdirSync(join(root, 'Cards', 'mine'));
+  for (const [to, folder] of [[one, 'cards'], [two, 'Cards']]) {
+    await checkoutVersion(root, to);
+    assert.deepEqual(readdirSync(root).filter((name) => /^cards$/i.test(name)), [folder]);
+    assert.deepEqual([readFileSync(join(root, folder, 'card.html'), 'utf8'), existsSync(join(root, folder, 'mine'))], [folder, true]);
+    assert.equal((await status(root)).changes?.count ?? 0, 0);
+  }
+});
+
 test('one file put back under the name it had: what the folder holds under the other is kept first', async (t) => {
   const root = project();
   if (!existsSync(join(root, 'TITLE.html'))) return t.skip('a disk that tells the case of letters apart');
