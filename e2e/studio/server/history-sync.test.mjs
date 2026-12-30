@@ -436,19 +436,34 @@ test('two versions of one cut, made before a timeline said which it is, are not 
   await sync(bo, answer(older, 'mine'));
   await sync(ana);
   for (const root of [ana, bo]) assert.deepEqual([at(root, 'film.html', 'two'), at(root, 'timelines/Old/film.html', 'two'), (await listTimelines(root)).length], [11, 10, 6]);
-  /* both write one of a name by hand, and one makes theirs the main one: two timelines, whoever syncs first */
-  for (const first of ['maker', 'other']) {
+  /* both write one of a name by hand, and one or both make theirs the main one: two timelines, whoever syncs first */
+  for (const first of ['maker', 'other', 'both']) {
     ({ ana, bo } = await start());
     put(ana, 'timelines/v9/film.html', cut(0, 9, 90));
     put(bo, 'timelines/v9/film.html', cut(0, 9, 95));
     await makeMainTimeline(ana, 'timelines/v9');
-    for (const root of first === 'maker' ? [ana, bo, ana, bo] : [bo, ana, bo, ana]) assert.ok('sent' in await sync(root), 'nothing to ask');
+    if (first === 'both') await makeMainTimeline(bo, 'timelines/v9');
+    for (const root of first === 'other' ? [bo, ana, bo, ana] : [ana, bo, ana, bo]) assert.ok('sent' in await sync(root), 'nothing to ask');
     for (const root of [ana, bo]) {
       const all = await listTimelines(root), { came } = json(root, '.openfilm/timelines.json');
       assert.deepEqual(all.filter((t) => t.name.startsWith('v9')).map((t) => at(root, join(t.folder, 'film.html'), 'take2')).sort(), [90, 95]);
       assert.deepEqual([all.length, at(root, 'film.html', 'take2'), new Set(Object.values(came)).size], [6, 90, Object.keys(came).length]);
     }
   }
+  /* both put a copy of one aside under one name, and one of them goes on with the older, renamed: what the other did to that is asked about */
+  ({ ana, bo } = await start());
+  await createTimeline(bo, { name: 'v9', from: V7 });
+  await sync(bo);
+  await createTimeline(ana, { name: 'v9', from: V8 });
+  put(ana, `${V8}/film.html`, film(clip('take1', 0, '../../assets/shot.mp4'), clip('take2', 72, '../../assets/shot.mp4')));
+  await renameTimeline(ana, V8, 'Final');
+  await sync(ana);
+  swap(bo, `${V8}/film.html`, 'at="80"', 'at="99"');
+  const final = await sync(bo);
+  assert.deepEqual(final.conflicts?.map((c) => c.name), ['Final']);
+  await sync(bo, answer(final, 'mine'));
+  await sync(ana);
+  for (const root of [ana, bo]) assert.deepEqual([(await told(root)).Final, (await told(root))['v9 (Ana)']], [99, 80]);
   /* a short new one with a clip of the main one, which was deleted when another was made that: it is new */
   ({ ana, bo } = await start());
   await makeMainTimeline(ana, V8);

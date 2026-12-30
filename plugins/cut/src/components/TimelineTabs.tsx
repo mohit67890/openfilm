@@ -230,6 +230,8 @@ export function useTimelines(projectId: string, onError: (message: string) => vo
   /* one made or deleted outside the editor (an agent's), or one put in another: the project's own folder says so; and
      names, order or which is the main one, as a sync or an older version brought them */
   React.useEffect(() => (main ? projectEvents(main.id, (e) => {
+    /* a menu, a name or a question left open was for the timeline in that folder then */
+    if (historyMoved(e)) { setMenu(null); setRenaming(null); setDeleting(null); }
     if (historyMoved(e) || (e.type === 'files' && (!e.paths || e.paths.some((path) => path.startsWith('timelines/') || path === 'film.html')))) load();
   }) : undefined), [main?.id, load]); // eslint-disable-line react-hooks/exhaustive-deps
   /** A timeline's film as the shown one names it, for a clip of it. */

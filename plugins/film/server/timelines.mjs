@@ -684,8 +684,9 @@ async function cameAgain(side, index, by, was, own, began = false) {
   const there = new Set(places.values()), any = Object.entries(was.came ?? {}).some(([folder, which]) => !stayed(folder, which));
   const pairs = now.flatMap((a) => then.flatMap((b) => {
     const its = own(a.folder) === b.which, named = called(index, a.folder) === called(was, b.folder), ids = both(a.ids, b.ids) / (Math.min(a.ids.size, b.ids.size) || 1);
-    /* one goes to a new folder only by changing places with what is in its own then; and one whose first folder is not there yet is new */
-    const apart = a.folder !== b.folder && !there.has(a.folder) && !folders.includes(b.folder), later = began && !folders.includes(b.which.split('#')[0]);
+    /* one goes to a new folder only by changing places with what is in its own then; and one whose first folder is not there yet is new,
+       as is one made in Studio in a folder of that name, in a list that says or of another name */
+    const apart = a.folder !== b.folder && !there.has(a.folder) && !folders.includes(b.folder), later = began && (!folders.includes(b.which.split('#')[0]) || (b.which.includes('#') && Boolean(index.came || !named)));
     if (!its && (ids <= 0.5 || (!any && !named) || apart || later)) return [];
     return [{ at: a.folder, which: b.which, like: its && named && (began || stayed(b.folder, b.which)) ? Infinity : ids + 2 * both(a.tags, b.tags) / (a.tags.size + b.tags.size || 1) + (its ? 0.5 : 0) + (named ? 0.25 : 0) }];
   }));
@@ -728,10 +729,11 @@ export async function alignedTimelines(all) {
     unsaid[i] = Boolean(index[0].came || Object.keys(came).length);
     if (unsaid[i]) index[i].came = came;
   }
-  /* one that both have and what they began with has not is two new ones of one name: told apart, once one of them was made the main one */
+  /* one that both have and what they began with has not is two new ones of one name: told apart, once one of them was made the main one, or both were */
   const [old, own, other] = all.map((side, i) => whereOf(side, index[i]));
   for (const [which, folder] of own) {
-    if (which.includes('#') || old.has(which) || (other.get(which) ?? folder) === folder) continue;
+    const its = other.get(which);
+    if (which.includes('#') || old.has(which) || its === undefined || (its === folder && (folder || await all[1].read(FILM_FILE) === await all[2].read(FILM_FILE)))) continue;
     const mark = `${which}#${randomBytes(4).toString('hex')}`;
     /* ours, now and in each sync taken back */
     for (const [i, side] of all.entries()) {
