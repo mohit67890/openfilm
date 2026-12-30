@@ -71,6 +71,8 @@ export interface ProjectState {
   name: string;
   /** Its folder on this computer. */
   folder: string;
+  /** The motion graphic's template (its id) this project is there to change, out of every film; null: it is a film. */
+  template: string | null;
   /** The address its files are served from, ending in `/`: `film.html` and every file beside it, by its path. */
   film: string;
   /** Its media and its pages, as the library lists them (empty until they are listed). */
@@ -142,7 +144,7 @@ function stateOf(id: string, frame: Frame, was: { inputs: ReturnType<typeof inpu
   const { loaded, listing } = frame;
   if (!loaded) return null;
   return {
-    id, name: loaded.project.name, folder: loaded.project.path, film: loaded.folder,
+    id, name: loaded.project.name, folder: loaded.project.path, template: loaded.project.template ?? null, film: loaded.folder,
     files: was?.state && was.inputs[1] === listing ? was.state.files : listing ? [...listing.files, ...listing.pages] : [],
     made: frame.mediaMade, sources: frame.mediaSources,
     shown: frame.showing,

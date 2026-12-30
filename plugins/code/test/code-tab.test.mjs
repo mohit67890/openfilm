@@ -154,18 +154,36 @@ test("a graphic's parts, on the timeline, the picture and beside it, and its cod
     await until(GRAPHIC, 'undone');
     for (let i = 0; await ink() !== first; i++) { assert.ok(i < 100, `the film has its own color again: ${await ink()}`); await page.waitForTimeout(50); }
 
-    /* kept as a template from here, and from then on of it: what is changed in the graphic can be put in the template */
+    /* a copy on the timeline has a page of its own, one step with it */
+    const before = await cut(), second = join(root, 'graphics/word 2.html');
+    await page.locator('[data-page-front] [data-block-kind="mg"]').click({ position: { x: 20, y: 8 } });
+    await page.keyboard.press('ControlOrMeta+d');
+    await settled(async () => (await cut()).includes('graphics/word 2.html'), 'the copy is on its own page');
+    assert.equal(await readFile(second, 'utf8'), GRAPHIC);
+    await undo.click();
+    await settled(async () => await cut() === before, 'one step of the undo');
+    await assert.rejects(readFile(second), { code: 'ENOENT' });
+
+    /* kept as a template from here; what is changed in it afterwards is changed where it is opened by itself */
+    await page.locator('[data-page-front] [data-block-kind="mg"]').click({ button: 'right', position: { x: 20, y: 8 } });
+    await page.getByRole('menuitem', { name: 'Edit graphic' }).click();
     const keeping = page.locator('[data-code-template]'), pack = join(process.env.OPENFILM_SAVED, 'OpenFilm Packs/My presets/word');
     await keeping.getByRole('button', { name: 'Save as template' }).click();
     await keeping.getByText('“word” is saved in My templates').waitFor();
     assert.equal(await readFile(join(pack, 'files/word.html'), 'utf8'), GRAPHIC);
     await settled(async () => (await cut()).includes('data-template='), 'the clip says which it is of');
-    await writeFile(file, GRAPHIC.replace('#abcdef', '#123456'));
-    await keeping.getByRole('button', { name: 'Update template' }).click();
-    await keeping.getByText('“word” is up to date').waitFor();
+    assert.equal(await keeping.getByRole('button', { name: 'Save template' }).count(), 0);
+    const asked = await fetch(`${studio.origin}/api/saved/template`, { method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' }, body: JSON.stringify({ path: 'saved/OpenFilm Packs/My presets/word' }) });
+    const { project: alone } = await asked.json(), other = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
+    await other.goto(`${studio.origin}/projects/${alone.id}?key=${studio.key}`);
+    await other.getByText('You are editing the template “word”').waitFor();
+    const [, src] = /src="([^"#]+)/.exec(await readFile(join(alone.path, 'film.html'), 'utf8'));
+    await writeFile(join(alone.path, src), GRAPHIC.replace('#abcdef', '#123456'));
+    await other.getByRole('button', { name: 'Save template' }).click();
+    await other.getByText('“word” is saved. The version before').waitFor();
     assert.equal(await readFile(join(pack, 'files/word.html'), 'utf8'), GRAPHIC.replace('#abcdef', '#123456'));
-    await writeFile(file, GRAPHIC);
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    assert.equal(await readFile(file, 'utf8'), GRAPHIC, 'the film has its own');
+    await other.close();
 
     await page.getByRole('radio', { name: 'Code', exact: true }).click();
     await drawn.locator('#word', { hasText: 'First' }).waitFor();

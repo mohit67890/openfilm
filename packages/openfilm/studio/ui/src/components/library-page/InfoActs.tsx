@@ -10,6 +10,7 @@ import { useBoards } from '@/lib/library-boards';
 import { say, sayError } from '@/lib/library-undo';
 import { savedActions } from '@/lib/saved';
 import { ContextMenu } from '../ContextMenu';
+import { useEditTemplate } from '../library/edit-template';
 import { ColumnMark } from './asset-marks';
 import { boardEntries, isPicture } from './board-put';
 import { useBoardText } from '@/i18n/library-boards';
@@ -31,11 +32,13 @@ export function InfoActs({ things }: { things: readonly Thing[] }) {
   const paths = React.useMemo(() => files.map(({ file }) => file.path), [things]); // eslint-disable-line react-hooks/exhaustive-deps
   const making = things.some((thing) => thing.kind === 'skill' || (thing.kind === 'item' && thing.item.cat === 'template'));
   const more = words('more');
+  const editTemplate = useEditTemplate((error) => sayError(error instanceof Error ? error.message : String(error)));
   return (
     <div className={css.foot}>
       <div className={css.acts} data-library-acts="" role="toolbar">
         {making ? <Make things={things} /> : <Put things={things} />}
         <Keep things={things} />
+        {own ? editTemplate(files.map(({ file }) => file)).map(({ id, icon, label, onSelect }) => <button key={id} type="button" className={css.act} aria-label={label} title={label} data-library-edit-template="" onClick={onSelect}>{icon}</button>) : null}
         {own && files.some(({ file }) => isPicture(file)) ? <ToBoard things={files} /> : null}
         <button type="button" className={css.act} aria-label={more} title={more} aria-haspopup="menu" data-library-info-more="" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); menuCell.set({ x: box.right, y: box.bottom + 6, top: box.top - 6, things, end: true }); }}><Ellipsis size={16} strokeWidth={1.7} aria-hidden /></button>
       </div>

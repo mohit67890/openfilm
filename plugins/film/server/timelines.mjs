@@ -23,9 +23,10 @@
  * changes there. Each timeline says which it holds (`nests`), so none is put in one it holds, at any depth.
  */
 import { existsSync } from 'node:fs';
-import { access, mkdir, open, readFile, readdir, rename as move, rmdir, stat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { access, constants, copyFile, mkdir, open, readFile, readdir, rename as move, rmdir, stat } from 'node:fs/promises';
+import { dirname, extname, join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
+import { isGraphic } from 'openfilm/kernel/server/saved';
 import { readStore, removeFile, replaceFile, tempPath, whenFree, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
@@ -287,6 +288,41 @@ async function finishNew(root, folder, text, state, index) {
 }
 
 /**
+ * A copy's graphics are its own: each page its clips play gets a copy beside it (`title.html` → `title 2.html`), so what
+ * is changed in one timeline's is not changed in the other's. Clips on one page there are on one page here. Answers the
+ * film's text naming them, and takes them away again (`undo`) when the timeline is not made after all.
+ * @param {string} root @param {string} folder @param {string} text the film, as it reads from `folder`
+ */
+async function ownGraphics(root, folder, text) {
+  /** @type {Map<string, string>} by their places in the project */
+  const pages = new Map();
+  const at = (/** @type {string} */ src) => (isGraphic(src) ? srcOutOf(decoded(src.split(/[?#]/)[0]), folder) : '');
+  const doc = readFilmFile(text).doc;
+  const undo = async () => { for (const page of pages.values()) await removeFile(join(root, page), { force: true }); };
+  try {
+    for (const { src } of doc?.tracks.flatMap((track) => track.clips) ?? []) {
+      const from = at(src);
+      if (!from || from.startsWith('../') || pages.has(from) || !existsSync(join(root, from))) continue;
+      const ext = extname(from), stem = from.slice(0, -ext.length), folderName = stem.split('/').at(-2);
+      /* a scene in its own folder is called after the folder, and so is its copy */
+      const named = stem.endsWith('/index') ? `${stem.slice(0, -'index'.length)}${folderName}` : stem.replace(/ \d+$/, '');
+      for (let n = 2; !pages.has(from); n++) {
+        const to = `${named} ${n}${ext}`;
+        const free = await copyFile(join(root, from), join(root, to), constants.COPYFILE_EXCL).then(() => true, (error) => { if (error.code === 'EEXIST') return false; throw error; });
+        if (free) pages.set(from, to);
+      }
+    }
+  } catch (error) { await undo(); throw error; }
+  return {
+    undo,
+    text: pages.size ? rewriteFilmResources(text, (src) => {
+      const to = pages.get(at(src));
+      return to ? srcInto(escaped(to), folder) + src.slice(src.split(/[?#]/)[0].length) : src;
+    }, (css) => css) : text,
+  };
+}
+
+/**
  * A new timeline called `name`: blank (`from` undefined: the main film's head, so its stage and styles, and no clips),
  * or a copy of the timeline in `from` ('' the main one) with its settings and markers. Returns its folder.
  * @param {string} root @param {{ name: unknown, from?: string | null }} o
@@ -326,7 +362,9 @@ async function create(root, { name, from = null }) {
   }
   index.names[folder] = named;
   index.order = [...index.order.filter((f) => f !== folder && (f === '' || folders.includes(f))), folder];
-  return finishNew(root, folder, text, state, index);
+  if (source === null) return finishNew(root, folder, text, state, index);
+  const graphics = await ownGraphics(root, folder, text).catch(async (error) => { await rmdir(join(root, folder)); throw error; });
+  return finishNew(root, folder, graphics.text, state, index).catch(async (error) => { await graphics.undo(); throw error; });
 }
 
 /** Publish a validated cross-project copy. Reserve a fresh folder even when another editor

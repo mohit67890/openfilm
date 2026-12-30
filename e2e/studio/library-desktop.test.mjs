@@ -2719,7 +2719,7 @@ test('beside a material stand one\'s own, the parts it is looked for by with how
     for (const [name, src, text] of [['Price', 'price.html', '<!doctype html><p>12</p>'], ['Shot', 'shot.mp4', '']]) {
       await mkdir(join(pack, name, 'files'), { recursive: true });
       await writeFile(join(pack, name, 'files', src), text);
-      await writeFile(join(pack, name, 'saved.json'), JSON.stringify({ version: 1, kind: 'clip', clip: { src } }));
+      await writeFile(join(pack, name, 'saved.json'), JSON.stringify({ version: 1, kind: 'clip', id: name, clip: { src } }));
     }
     await writeFile(join(pack, '.pack.json'), JSON.stringify({ version: 1, kind: 'template', name: { en: 'My presets' }, presets: true }));
   };
@@ -2761,6 +2761,15 @@ test('beside a material stand one\'s own, the parts it is looked for by with how
     await page.waitForFunction(() => document.querySelectorAll('[data-library-body] [data-thing]').length === 1);
     assert.match(await things.first().innerText(), /Price/);
     await page.locator('[data-place="mine:graphics"][aria-selected="true"][data-n="1"]').waitFor();
+    /* changed by itself, out of every film: from the marks beside it, and its menu */
+    await things.first().click();
+    await page.locator('[data-library-edit-template]').click();
+    await page.waitForFunction(() => window.opened.length === 1);
+    const [[id]] = await page.evaluate(() => window.opened), { projects } = await page.evaluate(async () => (await fetch('/api/projects?all=1')).json());
+    assert.deepEqual(projects.filter((p) => p.template).map((p) => [p.id, p.name]), [[id, 'Price']]);
+    await things.first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Edit template' }).waitFor();
+    await page.keyboard.press('Escape');
   });
 });
 

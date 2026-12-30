@@ -43,12 +43,13 @@
   "partsComing": "Looking for the graphic’s words and pictures…",
   "saveFirst": "Its code has changes that are not saved: save them first, in the Graphic tab",
   "template": "Save as template",
-  "templateNew": "Save as new",
-  "templateUpdate": "Update template",
-  "templateOf": "From the template “{name}”",
+  "templateNew": "Save as a new template",
+  "templateKeep": "Save template",
+  "templateOf": "Made from the template “{name}”. Changes here stay in this film.",
+  "templateEditing": "You are editing the template “{name}”. Films that already use it stay as they are.",
   "templateNone": "Keep this graphic to use again in any film",
   "templateSaved": "“{name}” is saved in My templates",
-  "templateUpdated": "“{name}” is up to date. The version before is in the Trash.",
+  "templateKept": "“{name}” is saved. The version before is in the Trash.",
   "templateShow": "Show",
   "templateHeld": "Its code has changes that are not saved: save them first"
 }

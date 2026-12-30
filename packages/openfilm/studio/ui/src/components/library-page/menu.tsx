@@ -15,6 +15,7 @@ import { shareApi } from '@/lib/community-share';
 import { say, sayError } from '@/lib/library-undo';
 import { useLibraryFavorites } from '@/lib/library';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { useEditTemplate } from '../library/edit-template';
 import { alikeCell } from './alike';
 import { ColumnMark } from './asset-marks';
 import { boardEntries, isPicture } from './board-put';
@@ -80,6 +81,7 @@ function Opened({ open: { x, y, things, end, top } }: { open: { x: number; y: nu
   const boards = useBoards();
   const [first] = things;
   const standing = useStanding(first ?? NOTHING);
+  const editTemplate = useEditTemplate((error) => sayError(error instanceof Error ? error.message : t('libraryPage.failed')));
   if (!first) return null;
   const one = things.length === 1 ? first : null;
   if (things.every(isReadyMade)) return <ReadyMenu x={x} y={y} things={things} {...(end ? { align: 'end' as const } : {})} {...(top === undefined ? {} : { flipTo: top })} onClose={() => menuCell.set(null)} />;
@@ -106,6 +108,7 @@ function Opened({ open: { x, y, things, end, top } }: { open: { x: number; y: nu
   /* what can be made of one's files: the skills they are enough for, the likeliest first */
   const made = own && !beside && desk.tools ? skillsFor(skills.map((thing) => thing.skill), heldAs(files.map(({ file }) => ({ kind: file.kind === 'image' || file.kind === 'video' || file.kind === 'audio' ? file.kind : 'file' }))), new Date()).slice(0, 8) : [];
   const items: ContextMenuEntry[] = [
+    ...(own ? editTemplate(files.map(({ file }) => file)) : []),
     ...(one && opens(one) && desk.order.current.length ? [{ id: 'open', icon: <PanelsTopLeft size={14} />, label: t('libraryPage.openIt'), onSelect: () => desk.open(one) }] : []),
     ...(beside && into ? [{ id: 'put', icon: <ArrowUpRight size={14} />, label: into, onSelect: () => void desk.put(things) }] : []),
     ...(out ? [{ id: 'take-out', icon: <Minus size={14} />, label: t('filmLibrary.takeOut'), onSelect: out }] : []),

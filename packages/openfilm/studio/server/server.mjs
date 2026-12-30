@@ -52,7 +52,7 @@ import { HttpError, asking, cookie, errorText, json, readJson } from './http.mjs
 import { acceptWebSocket } from './websocket.mjs';
 import {
   ProjectError, createFolder, createProject, deleteFolder, deleteProject, duplicateProject, libraryRoot, listFolders, listProjects, locateProject, markOpened, moveFolder, moveLibrary,
-  agentKeyOf, moveProjectToFolder, openProject, projectById, projectSnapshot, renameFolder, renameProject, studioHome, studioKey, TOOL_DIR, unlistProject,
+  agentKeyOf, moveProjectToFolder, openProject, projectById, projectSnapshot, renameFolder, renameProject, studioHome, studioKey, templateEdited, TOOL_DIR, unlistProject,
 } from './projects.mjs';
 import { FetchError, createFetches } from './fetch-repo.mjs';
 import { envNames, providerKey, readSettings, sealKeysWith, sealPlainKeys } from './keys.mjs';
@@ -91,7 +91,7 @@ import { AUTO, appParts, autoClean, autoCleanOn, cacheBudget, checkRoom, clearAp
 import { chooseSaved, chooseStorage, replaceSaved } from './saved-location.mjs';
 import { moveToTrash } from './trash.mjs';
 import { SavedError, TEXT_COMPONENT, TEXT_OWN_FONTS, bundlePoster, copyFromLibrary, libraryPath, savePack, libraryRel, libraryRoot as savedLibrary, prepareSaveFile, savedGraphic, takeSaved } from './saved.mjs';
-import { editOwnPack, ownPacks, templateOf, updateTemplate } from './own-packs.mjs';
+import { editOwnPack, openTemplate, ownPacks, templateOf, updateTemplate } from './own-packs.mjs';
 import { sourceLine, addLibraryAsset, assetCatalog, assetUsage, projectAssets, catalogListing, editAssets, editCollection, libraryShelf, existingLibraryAsset, moveAssetCatalog, moveAssets, refreshLibraryReferences, registerLibraryLinks, registerLibraryFolder, repairLibraryReferences, forgetAssets, forgetLibraryPath, savedStarKey, starredListing, starredPaths, usesChanged, leaveOut } from './asset-library.mjs';
 import { libraryTidy } from './library-looks.mjs';
 import { librarySorted } from './library-sort.mjs';
@@ -986,6 +986,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       if (sub.startsWith('web/')) return webRoute(req, res, sub.slice(4), url, { lib, landed: nowIn });
       /* the template of a graphic, by its id or its place: { template } (null: it is not there) */
       if (sub === 'template' && req.method === 'GET') return json(res, 200, { template: await savedCall(() => templateOf({ id: url.searchParams.get('id'), path: at })) });
+      /* the same one opened to be changed, by itself: { project } */
+      if (sub === 'template' && req.method === 'POST') return json(res, 200, { project: await savedCall(async () => openTemplate(/** @type {{ path?: string }} */ (await readJson(req) ?? {}))) });
       /* the person's own packs (own-packs.mjs): every one, one made or renamed */
       if (sub === 'packs' && req.method === 'GET') return json(res, 200, await ownPacks());
       if (sub === 'packs' && req.method === 'POST') return json(res, 200, await editOwnPack(await readJson(req)));
@@ -2692,7 +2694,9 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         for (const c of /** @type {{ id?: unknown, name?: string, durationMs?: number, w?: number, h?: number, template?: unknown }[]} */ (clips)) {
           const ms = typeof c.durationMs === 'number' && c.durationMs > 0 ? c.durationMs : 0;
           const save = (/** @type {{ into?: string, name?: string }} */ where = {}) => saving?.clip?.(project.path, String(c.id ?? ''), { ...c, into, ...where, poster: (/** @type {any} */ clip) => clipPoster(project.path, base, clip, ms) });
-          /* `template`: a graphic's template made again from the clip, in its place */
+          /* `template`: a graphic's template made again from the clip, in its place; only where it is changed by itself
+             (openTemplate), so nothing done in a film changes a template */
+          if (c.template !== undefined && (!c.template || c.template !== templateEdited(project.path))) throw new SavedError('A template is changed from the library, not from a film.', 409);
           out.push(typeof c.template === 'string' ? await updateTemplate(c.template, save) : await save());
         }
         for (const g of /** @type {{ ids?: unknown, name?: string, durationMs?: number, w?: number, h?: number }[]} */ (groups)) {

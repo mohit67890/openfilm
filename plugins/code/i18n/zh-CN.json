@@ -43,12 +43,13 @@
   "partsComing": "正在查找图形中的文字和图片…",
   "saveFirst": "代码有未保存的更改：请先在「图形」标签中保存",
   "template": "存为模板",
-  "templateNew": "另存为新模板",
-  "templateUpdate": "更新模板",
-  "templateOf": "来自模板「{name}」",
+  "templateNew": "存为新模板",
+  "templateKeep": "保存模板",
+  "templateOf": "来自模板「{name}」。这里的修改只留在这部影片里。",
+  "templateEditing": "正在编辑模板「{name}」。已经用了它的影片保持不变。",
   "templateNone": "存下这个图形，可在任何影片中再次使用",
   "templateSaved": "「{name}」已存到我的模板",
-  "templateUpdated": "「{name}」已更新，之前的版本在废纸篓里",
+  "templateKept": "「{name}」已保存，之前的版本在废纸篓里。",
   "templateShow": "查看",
   "templateHeld": "代码有未保存的更改：请先保存"
 }

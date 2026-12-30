@@ -17,9 +17,9 @@ import { changeProjectFilm } from './film.mjs';
 /**
  * @typedef {import('../lib/placed-group.mjs').GroupClip} GroupClip
  * @typedef {{ duration?: number, width?: number, height?: number, audio?: boolean }} Facts
- * @typedef {{ clips: GroupClip[], keyframes?: Record<string, string>, files?: string[], music?: string | null, shape?: string | null }} Begun
+ * @typedef {{ clips: GroupClip[], keyframes?: Record<string, string>, files?: string[], music?: string | null, shape?: string | { w: number, h: number } | null }} Begun
  *   a template as the project took it (studio/server/saved.mjs), the person's files there (paths in the project), its
- *   music's, when it has one, and the shape asked for (`tall`, `wide`)
+ *   music's, when it has one, and the shape asked for (`tall`, `wide`, or the picture itself)
  * @typedef {{ path: string, still: boolean, facts: Facts }} Picture
  */
 

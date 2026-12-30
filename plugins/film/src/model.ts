@@ -107,7 +107,7 @@ export * from 'openfilm/kernel/vision-config';
 export type * from './lib/records.ts';
 /* the library's things in a film, and where a thing being made goes on it meanwhile */
 export {
-  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isLibraryTitle, isTextClip, filterNamed,
+  PLACE_ATTR, placedGroup, onCut, lookOf, cutsOf, cutTrack, isLibraryClip, isLibrarySticker, isFilterLayer, isLibraryEffect, isLibraryTitle, isTextClip, isGraphicPage, filterNamed,
   withRootVars, withLook as withLibraryLook,
 } from './lib/library-clips.ts';
 export * from './lib/generation-slot.ts';

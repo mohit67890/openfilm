@@ -386,6 +386,11 @@ export async function duplicateProject(/** @type {string} */ id, /** @type {stri
   }
 }
 
+/** The folder of the library a graphic's template is changed in, each a project of its own: `<its id>/<its name>` (own-packs.mjs openTemplate). */
+export const TEMPLATES_EDITED = '.openfilm-templates';
+/** The id of the template the project at `path` is for; null: it is a film. */
+export const templateEdited = (/** @type {string} */ path) => (basename(dirname(dirname(path))) === TEMPLATES_EDITED ? basename(dirname(path)) : null);
+
 /**
  * A project as the API gives it: `missing` when its folder is not there (one without film.html is a project with no
  * film yet, not a missing one); `createdAt` is when its folder was made; `duration` (s) how long its work plays, as a
@@ -404,6 +409,7 @@ const describe = (/** @type {Recent} */ r) => {
     ...(gone ? { missingReason: 'folder' } : {}),
     createdAt: created ? Math.round(created.birthtimeMs || created.ctimeMs) : r.openedAt,
     ...(duration != null ? { duration } : {}),
+    ...(templateEdited(r.path) ? { template: templateEdited(r.path) } : {}),
     ...(r.folderId ? { folderId: r.folderId } : {}),
     ...(cover != null ? { cover } : {}),
   };

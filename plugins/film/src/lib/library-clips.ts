@@ -113,6 +113,12 @@ export const isTextClip = (src: string | undefined): boolean => {
   return path.startsWith(TEXT_IN_PROJECT) || path.includes(`/${TEXT_IN_PROJECT}`);
 };
 
+/** A motion graphic of the project's own: not a page of the library's (words, a filter, a sticker), another timeline, or a page on the web. */
+export const isGraphicPage = (src: string | undefined): boolean => {
+  const path = src?.split(/[?#]/)[0] ?? '';
+  return /\.html?$/i.test(path) && !filmLibraryPath(path) && !/^([a-z][a-z0-9+.-]*:|\/)/i.test(path) && !/(^|\/)film\.html$/.test(path);
+};
+
 /** A clip's overrides with `vars` set in its `:root` entry (the page's CSS variables), the rest as they were. */
 export function withRootVars(overrides: readonly unknown[] | undefined, vars: Record<string, string>): Record<string, unknown>[] {
   const list = (overrides ?? []).map((o) => ({ ...(o as Record<string, unknown>) }));

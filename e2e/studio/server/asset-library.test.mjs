@@ -388,7 +388,7 @@ test('adding an asset is idempotent, leaves the timeline unchanged, and the edit
     );
   }));
 
-test('a graphic kept as a template has files of its own each time it is used, and is made again from one of them without changing the others', async () =>
+test('a graphic kept as a template has files of its own each time it is used, and is changed only where it is opened by itself, without changing those', async () =>
   fixture(async ({ call, saved }) => {
     const { project } = await call('projects', 'POST', { name: 'Templates' });
     const film = (clips) => writeFile(join(project.path, 'film.html'), `<meta name="viewport" content="width=640, height=360"><section>${clips}</section>`);
@@ -415,11 +415,22 @@ test('a graphic kept as a template has files of its own each time it is used, an
     await film(used.map((clip, i) => `<iframe id="w${i}" src="${clip.src}" at="${i * 2}" data-template="${template.id}"></iframe>`).join(''));
     assert.deepEqual((await call(`saved/usage?path=${encodeURIComponent(path)}`)).projects.map((p) => p.uses), [3]);
 
-    /* one of them changed, and the template made again from it, wherever it is by now */
+    /* what is changed in a film stays there: a film cannot write the template */
     await writeFile(files[1], page('blue'));
-    const moved = `${into}/Renamed`;
+    await call(`projects/${project.id}/saved`, 'POST', { clips: [{ id: 'w1', template: template.id }] }, 409);
+
+    /* opened by itself, wherever it is by now, in no list, and as it was left when it is opened again */
+    const moved = 'saved/Renamed';
     await rename(join(saved, path.slice(6)), join(saved, moved.slice(6)));
-    const again = await call(`projects/${project.id}/saved`, 'POST', { clips: [{ id: 'w1', name: 'Another name', template: template.id }] });
+    const { project: alone } = await call('saved/template', 'POST', { path: moved });
+    assert.deepEqual([alone.name, alone.template], ['Renamed', template.id]);
+    assert.deepEqual((await call('projects')).projects.map((p) => p.id), [project.id]);
+    const its = await readFile(join(alone.path, 'film.html'), 'utf8'), [, id, src] = /<iframe id="([^"]+)" src="([^"#]+)/.exec(its);
+    assert.match(its, /width=640, height=360/, 'on the picture it was made for');
+    await writeFile(join(alone.path, src), page('green'));
+    assert.equal((await call('saved/template', 'POST', { path: moved })).project.id, alone.id);
+    assert.equal(await readFile(join(alone.path, src), 'utf8'), page('green'));
+    const again = await call(`projects/${alone.id}/saved`, 'POST', { clips: [{ id, name: 'Another name', template: template.id }] });
     assert.deepEqual(again.paths, [moved], 'its name and place are kept');
     assert.deepEqual((await call(`saved/template?id=${template.id}`)).template, { id: template.id, path: moved, name: 'Renamed' });
     assert.deepEqual(await readdir(join(saved, moved.slice(6), 'files')), ['look.css', 'word.html'], 'no deeper than it was');
@@ -427,11 +438,11 @@ test('a graphic kept as a template has files of its own each time it is used, an
     const kept = await readdir(process.env.OPENFILM_TRASH_DIR, { recursive: true });
     assert.ok(kept.some((name) => name.endsWith('word.html')), 'the one before is in the trash');
     const next = (await call(`projects/${project.id}/saved/take`, 'POST', { path: moved, own: true })).clip;
-    assert.equal(await readFile(join(project.path, next.src), 'utf8'), page('blue'));
+    assert.equal(await readFile(join(project.path, next.src), 'utf8'), page('green'));
 
     await rm(join(saved, moved.slice(6)), { recursive: true });
     assert.equal((await call(`saved/template?id=${template.id}`)).template, null);
-    await call(`projects/${project.id}/saved`, 'POST', { clips: [{ id: 'w1', template: template.id }] }, 404);
+    await call(`projects/${alone.id}/saved`, 'POST', { clips: [{ id, template: template.id }] }, 404);
   }));
 
 test('OpenFilm\'s own things are taken while the asset library chosen is away: only Saved\'s own need it', async () =>
