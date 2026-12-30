@@ -114,8 +114,9 @@ export function useProjectHistory(projectId: string, {
     const result = await historyApi.sharing(projectId, true);
     if (shownProject.current !== projectId) return;
     setSharingTrouble(result.ok ? null : result);
-    if (result.ok) setSharing(result.body.sharing);
-  }, [projectId]);
+    /* read again, in turn: GitHub may have taken long, and what was done here meanwhile is not in its answer */
+    if (result.ok) await refresh();
+  }, [projectId, refresh]);
 
   React.useEffect(() => {
     setState(null);

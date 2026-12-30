@@ -180,13 +180,14 @@ async function fetchTheirs(root, { url, env }) {
     return null;
   }
   if (await repo.store.ref(INCOMING) !== tip) {
-    const got = await gitIn(root, ['-c', 'fetch.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', url, `+${BRANCH}:${INCOMING}`], env);
+    const got = await gitIn(root, ['-c', 'fetch.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', url, tip], env);
     if (!got.ok) throw gitTrouble(got.err);
+    /* noted here, not by git: stopped in the middle (the power gone), git leaves a lock that it never takes away itself */
+    await repo.store.setRef(INCOMING, tip);
   }
-  /* what is there now: someone may have sent more between the two */
-  const now = await repo.store.ref(INCOMING), made = now ? await repo.store.commit(now) : null;
+  const made = await repo.store.commit(tip);
   if (Number(/^Openfilm-Format: (\d+)$/m.exec(made?.body ?? '')?.[1] ?? 0) > FORMAT) throw new HistoryError('a newer OpenFilm made the shared film: update OpenFilm to use it', 409, 'newer');
-  return now;
+  return tip;
 }
 
 /** The versions in `tip` that are not in `known`. @param {Repo} repo @param {string | null} tip @param {string | null} known */

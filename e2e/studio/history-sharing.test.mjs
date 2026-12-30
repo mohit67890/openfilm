@@ -225,7 +225,10 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await block('e').waitFor();
   assert.equal(await block('f').count(), 0);
 
-  /* back at an older version: said, with the way to the newest in place of a sync that would be refused */
+  /* back at an older version: said, with the way to the newest in place of a sync that would be refused; also when GitHub
+     answers only after that how things stood before */
+  await page.route('**/history/sharing?look*', async (route) => { const response = await route.fetch(); await new Promise((done) => setTimeout(done, 3000)); await route.fulfill({ response }); });
+  const answered = page.waitForResponse(/\/history\/sharing\?look/);
   await open();
   await window.getByRole('button', { name: /Yours, before syncing/ }).last().click();
   await press('Restore this version');
@@ -233,6 +236,7 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await restore.getByText(/All timelines go back, with the others’ work in them\./).waitFor();
   await restore.getByRole('button', { name: 'Restore this version', exact: true }).click();
   await window.getByRole('button', { name: /^Current edits/ }).click();
+  await answered;
   await window.getByText(/An older version of the shared film/).waitFor();
   await shot('older');
   await press('Go to the newest version');

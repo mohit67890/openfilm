@@ -28,8 +28,8 @@ test('the server\'s answer is checked: what cannot be read is left out, not draw
   /* what a version changed, and why none is saved on its own: said by newer servers only */
   assert.deepEqual(read?.versions.map((v) => v.told), [null, null]);
   assert.equal(read?.autoFailed, null);
-  const told = normalizeHistory({ status: {}, versions: [{ commit: 'a', told: { files: 3, scenes: { added: 1, edited: 'x' }, stage: true } }], autoFailed: '' });
-  assert.deepEqual(told?.versions[0].told, { files: 3, summary: summary({ scenes: { added: 1, removed: 0, edited: 0 }, stage: true }) });
+  const told = normalizeHistory({ status: {}, versions: [{ commit: 'a', told: { files: 3, scenes: { added: 1, edited: 'x' }, stage: true, parts: [{ folder: 'timelines/B', name: 'Second' }, { name: 'nowhere' }, 7] } }], autoFailed: '' });
+  assert.deepEqual(told?.versions[0].told, { files: 3, summary: summary({ scenes: { added: 1, removed: 0, edited: 0 }, stage: true }), parts: [{ folder: 'timelines/B', name: 'Second' }] });
   assert.equal(told?.autoFailed, '', 'it fails, for a reason with no word of its own');
 });
 

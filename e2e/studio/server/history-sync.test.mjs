@@ -2,7 +2,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import './own-temp.mjs';
@@ -633,6 +633,17 @@ test('the person editing while a sync runs loses nothing', async () => {
   assert.deepEqual([at(bo, TAB, 'b'), read(bo, 'assets/new.mp4')], [18, 'Ana brought this']);
   await sync(ana);
   assert.equal(at(ana, TAB, 'b'), 18);
+});
+
+test('the power gone in the middle of a sync: what git left locked does not stop every sync after it', async () => {
+  const { ana, bo } = await pair();
+  swap(ana, 'film.html', 'at="10"', 'at="21"');
+  await sync(ana);
+  const lock = join(bo, '.openfilm/history/refs/openfilm/incoming.lock'), before = Date.now() / 1000 - 3600;
+  writeFileSync(lock, '');
+  utimesSync(lock, before, before);
+  await sync(bo);
+  assert.equal(at(bo, 'film.html', 'two'), 21);
 });
 
 test('Studio killed at any moment of a sync: the film is whole, and the next sync ends it', { timeout: 120_000 }, async () => {
