@@ -17,7 +17,7 @@ import { projectEvents } from '@/api';
 import { useT } from '@/i18n';
 import {
   historyApi, historyErrorText, historyProgressOf, type HistoryProgress, type HistoryResult, type HistoryState, type Refused, type Restored,
-  type Sharing, type SyncChoice, type Synced,
+  type Sharing, type SyncHow, type Synced,
 } from '@/lib/project-history';
 import { formatBytes } from '@/lib/project-sources';
 
@@ -26,6 +26,9 @@ const PAGE = 50;
 
 /** The shared film is looked at again this often while the page is shown, and no sooner than this after the last time. */
 const LOOK_EVERY_MS = 3 * 60_000, LOOK_AGAIN_MS = 60_000;
+
+/** Refused by GitHub, of a film that could be opened before: the person was taken off it, or it is gone. */
+const letOut = <T,>(result: HistoryResult<T>): HistoryResult<T> => (!result.ok && result.code === 'access' ? { ...result, code: 'access-lost' } : result);
 
 /** Whether going back was refused because what the project holds could not be kept first: going on without is the person's to say. */
 export const cannotKeep = (result: Refused) => result.code === 'room' && result.body?.keeping === true;
@@ -68,7 +71,7 @@ export interface ProjectHistory {
   /** How it stands there now. */
   lookSharing: () => Promise<void>;
   share: (how: Parameters<typeof historyApi.share>[1]) => Promise<HistoryResult<{ sharing: Sharing | null }>>;
-  sync: (how: { choices?: SyncChoice[]; back?: string }) => Promise<HistoryResult<Synced>>;
+  sync: (how: SyncHow) => Promise<HistoryResult<Synced>>;
   undoSync: () => Promise<HistoryResult<Restored>>;
 }
 
@@ -112,7 +115,7 @@ export function useProjectHistory(projectId: string, {
 
   const lookSharing = React.useCallback(async () => {
     const before = asked.current;
-    const result = await historyApi.sharing(projectId, true);
+    const result = letOut(await historyApi.sharing(projectId, true));
     if (shownProject.current !== projectId) return;
     setSharingTrouble(result.ok ? null : result);
     if (!result.ok) return;
@@ -202,7 +205,7 @@ export function useProjectHistory(projectId: string, {
     share: (how) => act('share', async () => { const r = await historyApi.share(projectId, how); if (r.ok) { setSharingTrouble(null); setUnfinished(null); } return r; }, () => true),
     sync: (how) => change('sync', async () => {
       setUnfinished(null);
-      const r = await historyApi.sync(projectId, how);
+      const r = letOut(await historyApi.sync(projectId, how));
       if (r.ok) setSharingTrouble(null);
       setUnfinished(!r.ok ? r : 'sent' in r.body ? null : 'asks');
       return r;

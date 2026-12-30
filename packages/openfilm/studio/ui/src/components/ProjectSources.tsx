@@ -19,7 +19,7 @@ import {
 import { CardButton } from './Card';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FootageFolder } from './FootageFolder';
-import { GitHubSignIn } from './GitHubSignIn';
+import { GitHubSignIn, GitNeeded } from './GitHubSignIn';
 
 /** Both the sidebar and Projects open existing folders first and ask before starting a film in a plain folder. */
 export function useProjectImports({ onOpen, onError, setBusy }: {
@@ -489,6 +489,7 @@ export function GitHubDialog({
   const [offerVideo, setOfferVideo] = React.useState(false);
   /* a private film, and nobody signed in to GitHub here: that first, then it is got again */
   const [signingIn, setSigningIn] = React.useState(false);
+  const [needsGit, setNeedsGit] = React.useState(false);
   /* a film people share: where its footage is on this computer, asked for once it is known to be one; `wrong`: not there */
   const [footage, setFootage] = React.useState<{ folder: string; wrong: boolean } | null>(null);
   const folder = React.useRef('');
@@ -517,6 +518,7 @@ export function GitHubDialog({
       if (last.state === 'done' && last.project) onDone(last.project.id);
       else if (last.state === 'failed') {
         if (last.code === 'signed-out') setSigningIn(true);
+        else if (last.code === 'git') setNeedsGit(true);
         else if (['footage', 'footage-away', 'footage-apart', 'missing-media'].includes(last.code ?? '')) setFootage({ folder: folder.current, wrong: !!folder.current });
         else if (last.code !== 'cancelled') say(last.code, last.error ?? '', last.told ?? (historyKnows(last.code) ? {} : undefined));
         setJob(null);
@@ -576,10 +578,11 @@ export function GitHubDialog({
 
   const ready = looksLikeRepoUrl(url) && !running;
   if (signingIn) return <GitHubSignIn onCancel={() => setSigningIn(false)} onDone={() => { setSigningIn(false); void get(url.trim()); }} />;
+  if (needsGit) return <GitNeeded onCancel={() => { setNeedsGit(false); if (example) onClose(); }} onAgain={() => { setNeedsGit(false); void get(url.trim(), fromVideo.current); }} />;
   const failed = error ? <p role="alert" className="text-[12.5px] leading-snug text-[var(--err)]">{error}</p> : null;
   return (
-    /* Escape minimizes a download that can be (a stray key does not throw it away); its × still cancels it */
-    <SourceDialog label={title ?? t('projects.fetch.title')} width={520} onClose={minimize ?? close} closeOnOutside={!running}>
+    /* Escape minimizes a download that can be, and does nothing to another (a stray key does not throw it away); its × still cancels it */
+    <SourceDialog label={title ?? t('projects.fetch.title')} width={520} onClose={minimize ?? (running && !example ? () => {} : close)} closeOnOutside={!running}>
       <DialogHead title={title ?? t('projects.fetch.title')} onClose={close} {...(onMinimize && example && !error ? { onMinimize: minimize } : {})} />
       {example ? (
         <div className="px-5 pb-5">

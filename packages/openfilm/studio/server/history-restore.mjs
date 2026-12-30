@@ -28,11 +28,11 @@ import { join } from 'node:path';
 import { tellGone, tempPath, whenFree } from './atomic.mjs';
 import { isMediaFile } from './folder-files.mjs';
 import { dropRecord, readBrought, readRecord, writeBrought, writeRecord } from './history-records.mjs';
-import { dropEmpty, keptOrTrashed, lookAt, lookBefore, readVersion, removeFiles, safePath, sameAs, toWrite, writeFiles } from './history-store.mjs';
+import { dropEmpty, HistoryError, keptOrTrashed, lookAt, lookBefore, readVersion, removeFiles, safePath, sameAs, toWrite, writeFiles } from './history-store.mjs';
 import { historyHooks } from './plugin-hooks.mjs';
 import { moveToTrash } from './trash.mjs';
 
-/** @typedef {import('./history-store.mjs').Repo} Repo @typedef {import('./history-store.mjs').Version} Version @typedef {import('./history-store.mjs').HistoryError} HistoryError */
+/** @typedef {import('./history-store.mjs').Repo} Repo @typedef {import('./history-store.mjs').Version} Version */
 
 const RESTORING = 'restoring.json';
 /** How many times an unfinished restore is taken up again: one that cannot be done is left as it is, not tried for ever. */
@@ -68,13 +68,16 @@ export async function toTrash(root, path, kept) {
  * take away; `only`: the files set aside to be put in their place in `target` (history-store.mjs lookBefore); `note`: told,
  * before they are, of those (their name meanwhile → their own).
  * @param {Repo} repo @param {Version} target @param {Version} was @param {Set<string>} goes @param {Map<string, string>} only
- * @param {{ note: (aside: Record<string, string>) => Promise<void>, progress?: import('./history-store.mjs').Progress }} o
+ * @param {{ note: (aside: Record<string, string>) => Promise<void>, strict?: boolean, progress?: import('./history-store.mjs').Progress }} o
  * @returns {Promise<Restored>}
  */
-async function replace(repo, target, was, goes, only, { note, progress }) {
+async function replace(repo, target, was, goes, only, { note, strict, progress }) {
   /** @type {Kept[]} */
   const kept = [];
-  const trash = (/** @type {string} */ rel) => toTrash(repo.root, rel, kept);
+  const trash = async (/** @type {string} */ rel) => {
+    if (strict && !(await sameAs(repo, rel, was.get(rel)))) throw new HistoryError('a file was changed meanwhile', 409, 'edited', { path: rel });
+    return toTrash(repo.root, rel, kept);
+  };
   /** @type {Map<string, string>} */
   const aside = new Map(), from = new Map();
   const wanted = [...only].map(([sha, rel]) => ({ sha, rel, tmp: tempPath(rel) }));
@@ -207,12 +210,13 @@ async function leaving(repo, { target, was, holds, todo, brought }) {
  * hold the folder as it is now (`exact`: the first of them holds all of it); `holds`: the files of the folder a version
  * made of it now would hold, those `to` does not have being taken away. It is done, or it is not: what would stop it is
  * looked at before the first file is touched, and when something stops it half way all the same (another program filled
- * the disk), the folder is put back as it was. `replacing`: called right before the first file is.
+ * the disk), the folder is put back as it was. `replacing`: called right before the first file is. `strict`: so it is when
+ * the person changes a file meanwhile ('edited'), which stays as they made it; else that file goes to the trash.
  * @param {Repo} repo
- * @param {{ from: string[], to: string, holds: Iterable<string>, head: { ref: string } | { commit: string } | null, exact?: boolean, replacing?: () => void, progress?: import('./history-store.mjs').Progress }} o
+ * @param {{ from: string[], to: string, holds: Iterable<string>, head: { ref: string } | { commit: string } | null, exact?: boolean, strict?: boolean, replacing?: () => void, progress?: import('./history-store.mjs').Progress }} o
  * @returns {Promise<Restored>}
  */
-export async function bringBack(repo, { from, to, holds, head, exact = false, replacing, progress }) {
+export async function bringBack(repo, { from, to, holds, head, exact = false, strict, replacing, progress }) {
   const target = await readVersion(repo, to);
   const was = await heldIn(repo, from);
   const brought = await readBrought(repo.gitDir);
@@ -225,7 +229,7 @@ export async function bringBack(repo, { from, to, holds, head, exact = false, re
   try {
     if (brings.size || brought.size) await writeBrought(repo.gitDir, brings);
     replacing?.();
-    const out = await replace(repo, target, was, goes, only, { progress, note: (aside) => writeRecord(repo.gitDir, RESTORING, { ...doing, aside }) });
+    const out = await replace(repo, target, was, goes, only, { progress, strict, note: (aside) => writeRecord(repo.gitDir, RESTORING, { ...doing, aside }) });
     if (head) await repo.store.setHead(head, 'checkout');
     /* one that cannot be taken away now is found done, and goes, the next time */
     await dropRecord(repo.gitDir, RESTORING).catch(() => {});
@@ -239,7 +243,7 @@ export async function bringBack(repo, { from, to, holds, head, exact = false, re
 
 /**
  * The folder as the first of `from` holds it again, after going to `to` stopped half way: of the files that had to be
- * written for it (`todo`), those there now that were not go again. `brought`: as it was noted before.
+ * written for it (`todo`), those there now that were not go again. What the person changed meanwhile stays. `brought`: as it was noted before.
  * @param {Repo} repo @param {{ from: string[], to: string, todo: import('./history-store.mjs').Todo[], brought: Version }} o
  */
 async function asItWas(repo, { from, to, todo, brought }) {
@@ -251,8 +255,15 @@ async function asItWas(repo, { from, to, todo, brought }) {
   const doing = { v: 1, from: [to, ...from], to: from[0], head: null, tries: 0, stays: staying(was, own, goes), brings: Object.fromEntries(brought) };
   await writeRecord(repo.gitDir, RESTORING, doing).catch(() => {});
   await writeBrought(repo.gitDir, brought).catch(() => {});
-  const only = await lookBefore(repo, await underOtherCase(repo, own, goes, await toWrite(repo, own)), { was, goes, damagedToo: true });
-  const { failed } = await replace(repo, own, was, goes, only, { note: (aside) => writeRecord(repo.gitDir, RESTORING, { ...doing, aside }) });
+  const target = await readVersion(repo, to);
+  /** @type {Version} */
+  const left = new Map();
+  for (const { rel, entry } of await underOtherCase(repo, own, goes, await toWrite(repo, own))) {
+    const { st, link } = await lookAt(repo, rel);
+    if ((!st && !link) || goes.has(rel) || !target.has(rel) || await sameAs(repo, rel, target.get(rel))) left.set(rel, entry);
+  }
+  const only = await lookBefore(repo, [...left].map(([rel, entry]) => ({ rel, entry })), { was, goes, damagedToo: true });
+  const { failed } = await replace(repo, left, was, goes, only, { note: (aside) => writeRecord(repo.gitDir, RESTORING, { ...doing, aside }) });
   if (!failed.length) await dropRecord(repo.gitDir, RESTORING);
 }
 

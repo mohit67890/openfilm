@@ -1,7 +1,7 @@
 /** What the version history window is made of (ProjectHistoryControls): a version's line, a file's, and a question over it. */
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Bookmark, Clock3, File, History, RotateCcw, Save } from 'lucide-react';
+import { Bookmark, Clock3, File, History, Loader2, RotateCcw, Save } from 'lucide-react';
 import type { Change, HistoryVersionType, Version } from '@/lib/project-history';
 import { Card, CardActions, CardButton } from './Card';
 import { Tooltip } from './Tooltip';
@@ -143,6 +143,8 @@ export function Ask({
     label: string;
     weight: 'primary' | 'secondary' | 'quiet' | 'danger';
     disabled?: boolean;
+    /** pressed, and on its way */
+    working?: boolean;
     onClick: () => void;
   }>;
   careful?: boolean;
@@ -239,7 +241,7 @@ export function Ask({
                 disabled={a.disabled}
                 onClick={a.onClick}
               >
-                {a.label}
+                {a.working ? <Loader2 size={13} className="animate-spin" /> : null}{a.label}
               </CardButton>
             ))}
           </CardActions>

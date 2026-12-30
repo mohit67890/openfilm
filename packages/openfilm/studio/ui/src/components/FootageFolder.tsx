@@ -22,7 +22,9 @@ export function FootageFolder({ value, disabled, onChange }: { value: string; di
     <>
       <div className="mt-1.5 flex items-center gap-2 rounded-lg bg-[var(--bg-field)] py-1 pl-3 pr-1" data-footage-folder="">
         <HardDrive size={13} className="shrink-0 text-[var(--text-faint)]" />
-        <span className={`min-w-0 flex-1 truncate text-[12px] ${value ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} title={value || undefined}>{value || t('versions.footageNone')}</span>
+        {/* too long, its start is cut: the folder's own name is at the end */}
+        {value ? <span dir="rtl" className="min-w-0 flex-1 truncate text-left text-[12px] text-[var(--text)]" title={value}><bdi dir="ltr">{value}</bdi></span>
+          : <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]">{t('versions.footageNone')}</span>}
         <button type="button" disabled={disabled} onClick={pick}
           className="shrink-0 rounded-md px-2 py-1 text-[11.5px] text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-40">{t(value ? 'versions.footageChange' : 'media.chooseFolder')}</button>
       </div>

@@ -116,6 +116,10 @@ export function splitTree(tree, refs, blob) {
     : `There is no branch or tag “${first}” in that repository.`, 404, 'ref');
 }
 
+/** Whether what `git` said is not git's, but macOS's: its stand-in, where Apple's developer tools are not installed (or their licence waits). @param {string} said */
+export const gitMissing = (said) => /^(?:xcode-select|xcrun): |agreed to the Xcode license/m.test(said);
+const noGit = () => new FetchError('Studio needs git to fetch films: install git, then try again.', 500, 'git');
+
 /**
  * Run git, never through a shell, without asking anything in a terminal; `onLine` hears its progress (git writes it
  * on stderr, each step ending in \r); `input` is written to its stdin. Resolves to stdout; a failure rejects with what
@@ -149,13 +153,12 @@ function git(args, { cwd, signal, onLine, input } = {}) {
     signal?.addEventListener('abort', stop, { once: true });
     child.on('error', (e) => {
       signal?.removeEventListener('abort', stop);
-      fail(/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT'
-        ? new FetchError('Studio needs git to fetch films: install git, then try again.', 500, 'git')
-        : e);
+      fail(/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT' ? noGit() : e);
     });
     child.on('close', (code) => {
       signal?.removeEventListener('abort', stop);
       if (code === 0) done(out);
+      else if (gitMissing(err)) fail(noGit());
       else fail(Object.assign(new Error(err.trim() || `git exited with ${code}`), { gitOutput: err }));
     });
   });
@@ -319,6 +322,8 @@ export async function fetchProject(source, { library, onProgress = () => {}, sig
     /** @type {string[]} */
     let folder = [];
     if (source.tree) ({ ref, folder } = splitTree(source.tree, await remoteRefs(source.cloneUrl, control.signal), source.blob));
+    /* a film people share (history-sync.mjs), which git finds its own way into and Studio's account does not: a copy of it would be tied to nobody's */
+    else if (!skill && source.host === 'github' && (await remoteRefs(source.cloneUrl, control.signal)).has('openfilm')) throw new FetchError('That film is shared with others: it is opened with the GitHub account it is shared with.', 404, 'access');
     Object.assign(progress, { phase: 'download', total: null, percent: null });
     tell();
     const clone = join(work, 'clone');

@@ -129,7 +129,7 @@ function joinState(path, base, ours, theirs) {
     if (path.endsWith('/markers.json')) return `${JSON.stringify(mergeMarkers(parseMarkers(b), parseMarkers(o), parseMarkers(t)), null, 2)}\n`;
     const out = joinFields(record(b), record(o), record(t));
     if (path === INDEX) {
-      out.names = joinFields(record(record(b).names), record(record(o).names), record(record(t).names));
+      for (const by of ['names', 'came']) if ([o, t].some((side) => record(side)[by])) out[by] = joinFields(record(record(b)[by]), record(record(o)[by]), record(record(t)[by]));
       out.order = joinOrder(list(record(b).order), list(record(o).order), list(record(t).order));
     }
     return `${JSON.stringify(out, null, 2)}\n`;

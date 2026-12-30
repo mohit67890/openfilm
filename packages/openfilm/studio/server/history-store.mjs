@@ -24,7 +24,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, readFileSync, realpathSync, statSync } from 'node:fs';
-import { chmod, copyFile, link, lstat, open, readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, statfs, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, statfs, symlink, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { folderIn, removeFile, replaceFile, tellGone, tempPath, whenFree, writeAtomic } from './atomic.mjs';
@@ -522,9 +522,12 @@ export async function lookAt(repo, rel) {
   const link = await linkOn(repo, rel);
   const st = await repo.hashes.stat(rel);
   const out = Boolean(link && !link.inside);
-  const to = st && out && Number(st.size) >= disk.big ? await leadsTo(sourcePath(repo.root, rel)) : null;
+  const shared = Boolean(out && link && repo.footage && within(repo.footage, link.to));
+  const to = st && out && (shared || Number(st.size) >= disk.big) ? await leadsTo(sourcePath(repo.root, rel)) : null;
+  /* a link someone put in the shared folder can lead to any file of this computer: one the person linked no way to is never read */
+  const strays = shared && to !== null && !linkAllowed(to);
   /* the shared footage folder is everyone's, also where a cloud keeps it on the project's own disk */
-  if (!st || !link || !to || !(disk.apart(st, repo.dev) || (repo.footage && within(repo.footage, to)))) return { st, link, place: null, away: out && !st };
+  if (!st || !link || !to || !(strays || (Number(st.size) >= disk.big && (disk.apart(st, repo.dev) || (repo.footage && within(repo.footage, to)))))) return { st, link, place: null, away: out && !st };
   return { st, link, away: false, place: { to, size: Number(st.size), mtime: Number(st.mtimeMs), link: { name: link.name, to: link.to, directory: link.directory } } };
 }
 
@@ -847,7 +850,7 @@ export async function putLink(repo, link, over) {
   if (now && now.name === link.name && sameName(now.to, link.to)) return true;
   if (now && now.name !== link.name && !now.inside) return false;
   /* only to a place the person linked on this computer: a project from elsewhere can name any (src/media-links.mjs) */
-  if (!linkAllowed(link.to) || !link.name.startsWith('assets/')) return false;
+  if (!linkAllowed(await realpath(link.to).catch(() => link.to)) || !link.name.startsWith('assets/')) return false;
   const at = join(repo.root, link.name);
   if (now?.listed) changeMediaReferences(repo.root, (entries) => entries.filter((e) => e.name !== now.name));
   const there = await lstat(at).catch(() => null);
@@ -862,6 +865,35 @@ export async function putLink(repo, link, over) {
   } catch { return false; }
   finally { repo.ways.clear(); }
   return true;
+}
+
+/**
+ * What `version` changes of a folder that is linked from elsewhere, where nothing is written: that folder is one of the
+ * project's own from now on, with a link to each thing the other has. `was`: the version the folder is now.
+ * @param {Repo} repo @param {Version} version @param {Version} was
+ */
+export async function openLinks(repo, version, was) {
+  repo.ways.clear();
+  for (const [rel, entry] of version) {
+    if (entry.place || was.get(rel)?.oid === entry.oid || !safePath(rel)) continue;
+    for (;;) {
+      const look = await lookAt(repo, rel), { link } = look;
+      if (!link || link.inside || link.listed || link.name === rel || await holds(repo, rel, look, entry)) break;
+      const things = await readdir(link.to).catch(() => { throw new HistoryError('a linked folder the film changes in is not there now', 409, 'footage-away', { path: link.to }); });
+      const at = join(repo.root, link.name), tmp = tempPath(at);
+      try {
+        await mkdir(tmp);
+        for (const name of things) {
+          if (LEFT_BY_SYSTEM.has(name)) continue;
+          const to = join(link.to, name);
+          await symlink(to, join(tmp, name), (await stat(to).catch(() => null))?.isDirectory() ? 'dir' : 'file');
+        }
+        await unlink(at);
+        await whenFree(() => rename(tmp, at));
+      } catch { await rm(tmp, { recursive: true, force: true }).catch(() => {}); break; }
+      finally { repo.ways.clear(); }
+    }
+  }
 }
 
 /** A file of a version the folder has to be given. @typedef {{ rel: string, entry: Entry }} Todo */
@@ -1105,7 +1137,7 @@ export async function removeFiles(repo, paths, held, trash) {
       gone.push(rel);
     } catch (e) {
       const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
-      if (STOPS.has(code ?? '')) throw e;
+      if (e instanceof HistoryError || STOPS.has(code ?? '')) throw e;
       failed.push({ path: rel, error: message });
     }
   }
@@ -1144,7 +1176,7 @@ export const keptOrTrashed = (repo, held, trash) => async (rel) => {
 
 /** Larger than this, a text file is not read to be shown, compared or merged. */
 const TEXT_MAX = 32 << 20;
-const CODE = /\.(html?|svg|css|[cm]?js|json|md|txt|vtt|srt)$/i;
+export const CODE = /\.(html?|svg|css|[cm]?js|json|md|txt|vtt|srt)$/i;
 
 /** @type {Map<string, string>} the text of files read, by blob (a blob never changes) */
 const texts = new Map();

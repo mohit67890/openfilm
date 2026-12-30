@@ -85,12 +85,20 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await open();
   await window.getByText('Only “Second”. The whole film is saved from “Timeline 01”.').waitFor();
   await shot('one-timeline');
+  /* no git on this computer: said before anything is shared, with the way to it (the system's own window is stood in for) */
+  let gitHere = false, installs = 0;
+  await page.route('**/api/github/git', (route) => { installs++; gitHere = true; return answer(route, { url: '' }); });
   /* not signed in to GitHub: that first, in the window, then on with sharing (GitHub's part is stood in for) */
   let signedIn = false;
   const answer = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await page.route('**/history/sharing?suggest=*', (route) => (signedIn ? route.fallback() : answer(route, { error: 'x', code: 'signed-out' }, 401)));
+  await page.route('**/history/sharing?suggest=*', (route) => (!gitHere ? answer(route, { error: 'x', code: 'git' }, 500) : signedIn ? route.fallback() : answer(route, { error: 'x', code: 'signed-out' }, 401)));
   await page.route('**/api/github/sign-in', (route) => answer(route, route.request().method() === 'POST' ? { code: 'AB12-CD34', url: 'https://github.com/login/device' } : { state: signedIn ? 'done' : 'waiting' }));
   await press('Share this film…');
+  const git = page.getByRole('dialog', { name: 'One free tool is missing', exact: true });
+  await press('Install', git);
+  await shot('git');
+  await press('Try again', git);
+  assert.equal(installs, 1);
   const signIn = page.getByRole('dialog', { name: 'Sign in to GitHub', exact: true });
   await press('Sign in to GitHub', signIn);
   await signIn.getByText('AB12-CD34', { exact: true }).waitFor();
@@ -111,8 +119,22 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await share.getByRole('alert').getByText(/Paste the address of a GitHub repository/).waitFor();
   await shot('share-refused');
   await share.getByRole('textbox', { name: 'Address on GitHub' }).fill(hub);
+  /* closed while it is being shared: it is not, and nothing went */
+  let on = () => {};
+  const held = new Promise((done) => { on = done; });
+  await page.route('**/history/sharing', async (route) => { if (route.request().postDataJSON()?.url) await held; await route.fallback(); });
   await press('Share', share);
-  await says('Sent 1 version.');
+  await shot('sharing');
+  await page.keyboard.press('Escape');
+  await share.waitFor({ state: 'detached' });
+  on();
+  await says('Not shared. Nothing was sent.');
+  assert.equal(execFileSync('git', ['ls-remote', hub], { encoding: 'utf8' }), '');
+  await press('Share this film…');
+  await share.getByRole('textbox').fill(hub);
+  await press('Choose a folder…', share);
+  await press('Share', share);
+  await says('The film is shared.');
   await window.getByText('The whole film, all 2 timelines').waitFor();
   await shot('shared');
   await press('Invite someone');
@@ -134,6 +156,18 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await page.route('**/api/pick-folder', (route) => answer(route, { path: `${disk} 1` }));
   await press('Choose a folder on the shared disk');
   await says('Sent 1 version.');
+  /* a folder with none of the film's footage is asked about */
+  const picked = [join(scratch, 'elsewhere'), `${disk} 1`];
+  await mkdir(picked[0]);
+  await page.route('**/api/pick-folder', (route) => answer(route, { path: picked.shift() }));
+  await press('People');
+  await press('Change', people);
+  const wrong = page.getByRole('dialog', { name: 'Use “elsewhere” for the footage?', exact: true });
+  await wrong.waitFor();
+  await shot('folder');
+  await press('Choose another folder', wrong);
+  await people.getByText(/disk 1$/).waitFor();
+  await people.getByRole('button', { name: 'Close', exact: true }).last().click();
   /* a picture the film plays, gone from its folder: said, and there again with one press */
   await unlink(join(root, 'assets/c.svg'));
   await press('Save and sync');
@@ -242,5 +276,27 @@ test('sharing, syncing with the window open, and the one both changed', { timeou
   await press('Go to the newest version');
   await window.getByRole('button', { name: 'Sync', exact: true }).waitFor();
   await has(root, 'film.html', 'ae');
+
+  /* the same, and something changed there: that can go on the newest, with nobody taken back */
+  await press('Sync');
+  await one.getByLabel('Keep Bo’s').check();
+  await other.getByLabel('Keep Bo’s').check();
+  await press('Sync', choose);
+  await says(/Got 1 version\./);
+  await window.getByRole('button', { name: /Bo’s changes/ }).last().click();
+  await press('Restore this version');
+  await restore.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await window.getByRole('button', { name: /^Current edits/ }).click();
+  await picture(root, 'g');
+  await mkdir(join(root, 'timelines/Third'));
+  await writeFile(join(root, 'timelines/Third/film.html'), film('../../', ['g', 0, 2]));
+  await window.getByRole('button', { name: 'Save and sync', exact: true }).click();
+  const back = page.getByRole('dialog', { name: 'Take everyone back?', exact: true });
+  await back.waitFor();
+  await shot('back');
+  await press('Keep the newest, add mine', back);
+  await says('Sent 1 version.');
+  await has(root, 'film.html', 'abf');
+  await has(root, 'timelines/Third/film.html', 'g');
   assert.deepEqual(errors, []);
 });

@@ -27,6 +27,13 @@ export async function ghInstaller() {
   } catch { return GH_PAGE; }
 }
 
+/** Apple's own window opened, which installs git; elsewhere: → where git is got. @returns {Promise<string>} */
+export async function installGit() {
+  if (process.platform !== 'darwin') return 'https://git-scm.com/downloads';
+  await said('/usr/bin/xcode-select', ['--install']);
+  return '';
+}
+
 /** What `gh` answers; null: it is not there, or says no. @param {string} gh @param {string[]} args @returns {Promise<string | null>} */
 const said = (gh, args) => new Promise((/** @type {(out: string | null) => void} */ done) => {
   execFile(gh, args, { timeout: 15_000, windowsHide: true }, (e, out) => done(e ? null : out.trim()));

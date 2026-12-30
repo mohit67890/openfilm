@@ -40,7 +40,7 @@ import {
 import { emptyDeleted, historySize, tidyHistory } from './history-tidy.mjs';
 import { isSharing } from './history-records.mjs';
 import { historyDir } from './history-open.mjs';
-import { ghInstaller, githubSignInState, githubToken, signIn, stopSignIn } from './github-account.mjs';
+import { ghInstaller, githubSignInState, githubToken, installGit, signIn, stopSignIn } from './github-account.mjs';
 import { addressFor, filmPeople, footageAt, isShared, openShared, shareAt, sharingStatus, sizeToSend, sync, undoSync } from './history-sync.mjs';
 import { keepTurn, turnsKept, undoTurn } from './history-turns.mjs';
 import { createTurnJournal } from './turn-journal.mjs';
@@ -846,6 +846,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     /* signing in to GitHub, where films are shared (github-account.mjs): begun → { code, url }, how it is → { state }, given up;
        `installer`: where the tool it needs is got for this computer → { url } */
     if (parts[0] === 'github' && parts[1] === 'installer' && parts.length === 2 && req.method === 'GET') return json(res, 200, { url: await ghInstaller() });
+    /* git, which sharing and getting a film need: the system's own installer of it opened, or → { url }: where it is got */
+    if (parts[0] === 'github' && parts[1] === 'git' && parts.length === 2 && req.method === 'POST') return json(res, 200, { url: await installGit() });
     if (parts[0] === 'github' && parts[1] === 'sign-in' && parts.length === 2) {
       if (req.method === 'POST') return json(res, 200, await signIn());
       if (req.method === 'GET') return json(res, 200, { state: githubSignInState() });
@@ -2340,15 +2342,15 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
          POST   history/lost      { commit }     a file a plugin needs lost: only what may be put back alone, as that version has it
          POST   history/copy      { commit, name } a new project holding that version → { project, missing }
          GET    history/sharing[?look=1]         where the film is shared, how many versions are to send and to get (`look`:
-                                                 asked there now) → { sharing: { url, name, footage, send, get, from, parts, undo, older? } | null }
+                                                 asked there now) → { sharing: { url, name, footage, send, get, from, parts, takenBack, undo, older? } | null }
          GET    history/sharing?suggest=<name>   the address a film of that name would be shared at, and about how much is copied to the shared disk → { url, bytes }
          GET    history/people[?find=<name>]     who can open the shared film → { people, owner }, or who a name on GitHub is → { found }
          POST   history/people   { add } | { remove }   one more let in, or taken out → { people, owner }
          POST   history/sharing  { url, footage }   shared at a private repository of GitHub's, made when there is none, its
                                                  media through the folder `footage` of a shared disk; url null: no more;
-                                                 { footage } alone: the folder is there now
-         POST   history/sync     { choices?, back? }   this film and the shared one made the same (history-sync.mjs)
-                                                 → { sent, got, before, renamed? } | { conflicts } | { back, parts }: to be asked first
+                                                 { footage, anyway? } alone: the folder is there now (`anyway`: also one with none of the film's footage)
+         POST   history/sync     { choices?, back?, forward? }   this film and the shared one made the same (history-sync.mjs)
+                                                 → { sent, got, before, renamed?, takenBack? } | { conflicts } | { back, parts }: to be asked first
          POST   history/sync/undo                the last sync taken back in this folder
          GET    history/turns                    an agent's turns kept (history-turns.mjs) → { turns: [{ turn, at, undone }] }
          POST   history/turns/<turn> { agent?, session?, files }   a settled turn's changed files kept → { files }
@@ -2457,8 +2459,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         if (req.method === 'GET' && suggest !== null) return json(res, 200, { url: await addressFor(suggest), bytes: await sizeToSend(of.path) });
         if (req.method === 'GET') return json(res, 200, { sharing: await sharingStatus(of.path, { look: url.searchParams.get('look') === '1' }) });
         if (req.method === 'POST') {
-          const { url: address, footage } = /** @type {{ url?: unknown, footage?: unknown }} */ (await readJson(req));
-          if (address === undefined && footage !== undefined) await footageAt(of.path, footage);
+          const { url: address, footage, anyway } = /** @type {{ url?: unknown, footage?: unknown, anyway?: unknown }} */ (await readJson(req));
+          if (address === undefined && footage !== undefined) await footageAt(of.path, footage, { anyway: anyway === true });
           else await shareAt(of.path, { url: typeof address === 'string' && address.trim() ? address.trim() : null, ...(typeof footage === 'string' ? { footage } : {}) });
           historyChanged(of.path);
           return json(res, 200, { sharing: await sharingStatus(of.path) });
@@ -2471,10 +2473,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
         return json(res, 200, await filmPeople(of.path, { ...(typeof add === 'string' ? { add } : {}), ...(typeof remove === 'string' ? { remove } : {}) }));
       }
       if (history[0] === 'sync' && history.length === 1 && req.method === 'POST') {
-        const { choices, back } = /** @type {{ choices?: unknown, back?: unknown }} */ (await readJson(req).catch(() => ({})) ?? {});
+        const { choices, back, forward } = /** @type {{ choices?: unknown, back?: unknown, forward?: unknown }} */ (await readJson(req).catch(() => ({})) ?? {});
         const chosen = (Array.isArray(choices) ? choices : []).filter((c) => typeof c?.path === 'string' && (c.keep === 'mine' || c.keep === 'theirs'));
         return putBack(null, (replacing) => sync(of.path, {
-          choices: chosen, ...(typeof back === 'string' ? { back } : {}), replacing, onProgress: onProgress('sync'),
+          choices: chosen, ...(typeof back === 'string' ? { back } : {}), ...(typeof forward === 'string' ? { forward } : {}), replacing, onProgress: onProgress('sync'),
           settle: async () => { for (const hooks of await historyHooks()) await Promise.resolve(hooks.settle?.(of.path)).catch(() => {}); },
         }));
       }

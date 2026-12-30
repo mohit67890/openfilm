@@ -57,6 +57,9 @@ test('a version is called by its message, else by what it is', () => {
   /* what only put two people's work together has no line, but as the one in use, or once named */
   const joined = version({ commit: 'j', kind: 'joined' });
   assert.deepEqual([worthALine(joined, 'a'), worthALine(joined, 'j'), worthALine({ ...joined, name: 'Friday' }, 'a'), worthALine(auto, 'a')], [false, true, true, true]);
+  /* but one that took everyone back to an older version has, wherever it is, and says who did */
+  const back = version({ ...joined, by: 'Bo', told: { back: true } as Version['told'] });
+  assert.deepEqual([worthALine(back, 'a'), isAutomatic(back), versionLabel(back, all)], [true, false, { key: 'versions.kindBackBy', name: 'Bo' }]);
   assert.deepEqual(['.openfilm/one.json', 'inner/one/.openfilm/two.json', 'notes/openfilm/plan.md', 'notes.md'].map(isStudioFile), [true, true, false, false]);
 });
 

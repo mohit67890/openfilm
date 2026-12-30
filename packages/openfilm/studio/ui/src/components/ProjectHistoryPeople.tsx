@@ -65,7 +65,7 @@ export function SharedPeople({ projectId, url, footage, busy, onFootage, onSignI
       actions={[
         { label: t('versions.shareStop'), weight: 'quiet', disabled: busy || working, onClick: onStop },
         { label: t('versions.close'), weight: 'secondary', onClick: onClose },
-        ...(canInvite ? [{ label: t('versions.invite'), weight: 'primary' as const, disabled: busy || working || !who.trim(), onClick: () => void run(historyApi.findPerson(projectId, who.trim()), (body) => setFound(body.found)) }] : []),
+        ...(canInvite ? [{ label: t('versions.invite'), weight: 'primary' as const, working: working && !!who.trim(), disabled: busy || working || !who.trim(), onClick: () => void run(historyApi.findPerson(projectId, who.trim()), (body) => setFound(body.found)) }] : []),
       ]}>
       {!all && working ? <Loader2 size={14} className="mt-3 animate-spin text-[var(--text-faint)]" /> : null}
       {all?.people.length ? (

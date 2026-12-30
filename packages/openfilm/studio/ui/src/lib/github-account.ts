@@ -16,3 +16,9 @@ export const githubSignIn = {
   /** Where GitHub's `gh`, which keeps the sign-in, is downloaded for this computer. */
   installer: async () => { const r = await ask<{ url: string }>('GET', 'installer'); return r.ok ? r.body.url : 'https://cli.github.com'; },
 };
+
+/** The system's own window that installs git, opened; or the page it is got from. */
+export async function installGit() {
+  const r = await ask<{ url: string }>('POST', 'git');
+  if (r.ok && r.body.url) window.open(r.body.url, '_blank', 'noopener');
+}

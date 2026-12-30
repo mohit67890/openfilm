@@ -805,7 +805,7 @@ export function ProjectHistoryControls({
                   </button>
                 </div>
               ) : null}
-              {working && state && !deletedView ? (
+              {state && !deletedView && (working || shared.box) ? (
                 <div className="shrink-0 border-t border-[var(--border)] p-3">
                   {shared.box}
                   <button

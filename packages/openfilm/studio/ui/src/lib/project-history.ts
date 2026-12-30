@@ -57,7 +57,7 @@ export interface Version {
   /** the version a 'restore' of an earlier edition brought back */
   restored: string | null;
   /** what it changed; null: an earlier edition's, which did not say */
-  told: { files: number; summary: Summary; parts: Part[] } | null;
+  told: { files: number; summary: Summary; parts: Part[]; /** it took everyone back to an older version */ back?: true } | null;
   /** whose work it is, in a film that is shared; '': not said */
   by: string;
   /** the shared film has it (false too when the film is not shared) */
@@ -65,15 +65,19 @@ export interface Version {
 }
 /** Where a film is shared, and how many versions are to go there and to come from it; `undo`: the last sync can be taken back. */
 /** `from`: whose the versions to come are; `parts`: the timelines they change, by name; `older`: the newest version, while an older one is shown. */
-export interface Sharing { url: string; footage?: string; send: number; get: number; from: string[]; parts: string[]; undo: boolean; older?: string }
+export interface Sharing { url: string; footage?: string; send: number; get: number; from: string[]; parts: string[]; takenBack?: TakenBack[]; undo: boolean; older?: string }
+/** Who took everyone back to an older version, and in which timelines. */
+export interface TakenBack { by: string; parts: string[] }
 /** Someone who can open the shared film; `waiting`: invited, not there yet. */
 export interface Person { login: string; me?: boolean; waiting?: boolean }
 export interface People { people: Person[]; owner: boolean }
 /** A timeline, or a file, two people changed (history-sync.mjs): `by`, who else; `gone`, the side that deleted it; `folder` and `mineFolder`, a timeline's, where theirs and ours can be watched. */
 export interface Conflict { key: string; name: string; by: string; files: Array<{ path: string; mine: string | null; theirs: string | null }>; gone?: 'mine' | 'theirs'; folder?: string; mineFolder?: string }
+/** `back`: everyone is taken back; `forward`: what was changed since going back is put on the newest version. */
+export interface SyncHow { choices?: SyncChoice[]; back?: string; forward?: string }
 export type SyncChoice = Conflict['files'][number] & { keep: 'mine' | 'theirs' };
 /** What came of a sync: done (`renamed`: what both had added under one name, ours called so now), or what has to be asked first. */
-export type Synced = { sent: number; got: number; before: string | null; renamed?: Array<{ from: string; to: string }> } | { conflicts: Conflict[]; mine: string; theirs: string } | { back: string; parts: string[] };
+export type Synced = { sent: number; got: number; before: string | null; renamed?: Array<{ from: string; to: string }>; takenBack?: TakenBack[] } | { conflicts: Conflict[]; mine: string; theirs: string } | { back: string; parts: string[] };
 export interface HistoryState {
   status: HistoryStatus;
   versions: Version[];
@@ -127,7 +131,7 @@ export function normalizeHistory(raw: unknown): HistoryState | null {
       kind: KINDS.has(r.kind as VersionKind) ? r.kind as VersionKind : 'named',
       name: text(r.name),
       restored: typeof r.restored === 'string' && r.restored ? r.restored : null,
-      told: told && typeof told === 'object' ? { files: num(told.files), summary: summaryOf(told), parts: partList(told.parts) } : null,
+      told: told && typeof told === 'object' ? { files: num(told.files), summary: summaryOf(told), parts: partList(told.parts), ...(told.back === true ? { back: true as const } : {}) } : null,
       by: text(r.by),
       shared: r.shared === true,
     }];
@@ -161,20 +165,22 @@ export function versionLabel(v: Version, all: readonly Version[]): { key: string
     case 'before-restore': return { key: 'versions.kindBeforeRestore' };
     case 'upgrade': return { key: 'versions.kindUpgrade' };
     case 'sync': return v.by ? { key: 'versions.kindSyncBy', name: v.by } : { key: 'versions.kindSync' };
-    case 'joined': return { key: 'versions.kindJoined' };
+    case 'joined': return !v.told?.back ? { key: 'versions.kindJoined' } : v.by ? { key: 'versions.kindBackBy', name: v.by } : { key: 'versions.kindBack' };
     default: return { key: 'versions.kindSaved' };
   }
 }
 
+/** Two people's work put together, and no more. */
+const onlyJoins = (v: Version) => v.kind === 'joined' && !v.told?.back;
 /** Saved on its own while they worked, not by the person, who gave it no name since: drawn small in the list. */
-export const isAutomatic = (v: Version) => !v.name && (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade' || v.kind === 'joined');
+export const isAutomatic = (v: Version) => !v.name && (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade' || onlyJoins(v));
 
 export const HISTORY_VERSION_TYPES = ['manual', 'auto', 'restore', 'other'] as const;
 export type HistoryVersionType = typeof HISTORY_VERSION_TYPES[number];
 
 /** `restore`: what was there before the person went back, or discarded their changes. */
 export function historyVersionType(v: Version): HistoryVersionType {
-  if (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade' || v.kind === 'joined') return 'auto';
+  if (v.kind === 'auto' || v.kind === 'agent' || v.kind === 'upgrade' || onlyJoins(v)) return 'auto';
   if (v.kind === 'restore' || v.kind === 'before-restore') return 'restore';
   return v.kind === 'parked' ? 'other' : 'manual';
 }
@@ -197,7 +203,7 @@ export function notSent(versions: readonly Version[], head: string | null): Set<
  * The versions worth a line: the ones that only put two people's work together say nothing the two do not, but for the one
  * in use, and any the person named.
  */
-export const worthALine = (v: Version, head: string | null) => v.kind !== 'joined' || v.commit === head || !!v.name;
+export const worthALine = (v: Version, head: string | null) => !onlyJoins(v) || v.commit === head || !!v.name;
 
 /** Studio's own files of a film (markers, what its timelines are called, settings): told as one thing, never by their names. */
 export const isStudioFile = (path: string) => /(^|\/)\.openfilm\//.test(path);
@@ -258,8 +264,14 @@ export const partNames = (t: (key: string) => string, language: string, names: r
 
 /** What waits at the shared film, in words: whose, how many versions, and (`many`: the film has several) of which timelines; '': nothing. */
 export const newsText = (t: (key: string) => string, language: string, sharing: Sharing | null | undefined, many: boolean) =>
-  (sharing?.get ? counted(t('versions.news'), sharing.get).replace('{names}', () => listed(language, sharing.from ?? []) || t('versions.someone'))
-    + (many && sharing.parts?.length ? ` (${partNames(t, language, sharing.parts)})` : '') : '');
+  listed(language, [
+    ...(sharing?.get ? [counted(t('versions.news'), sharing.get).replace('{names}', () => listed(language, sharing.from ?? []) || t('versions.someone'))
+      + (many && sharing.parts?.length ? ` (${partNames(t, language, sharing.parts)})` : '')] : []),
+    ...(sharing?.takenBack ?? []).map((b) => backText(t, language, 'versions.newsBack', b)),
+  ]);
+/** Someone who took everyone back, told by the words at `key`. */
+export const backText = (t: (key: string) => string, language: string, key: string, { by, parts }: TakenBack) =>
+  t(key).replace('{name}', () => by || t('versions.someone')).replace('{names}', () => partNames(t, language, parts, 3));
 
 /** How many days a deleted version can still be recovered: 0 on its last, null when no day was set. */
 export function daysLeft(until: number | undefined, now = Date.now()): number | null {
@@ -335,9 +347,9 @@ export const historyApi = {
   sharing: (id: string, look = false) => call<{ sharing: Sharing | null }>(id, `/sharing${look ? '?look=1' : ''}`),
   /** The address a film of this name would be shared at, and about how much is copied to the shared disk. */
   shareAddress: (id: string, name: string) => call<{ url: string; bytes: number }>(id, `/sharing?suggest=${encodeURIComponent(name)}`),
-  /** `url` null: shared no more; `footage`: the folder on a shared disk its media goes through (alone: it is there now). */
-  share: (id: string, how: { url: string; footage: string } | { url: null } | { footage: string }) => call<{ sharing: Sharing | null }>(id, '/sharing', 'POST', how),
-  sync: (id: string, how: { choices?: SyncChoice[]; back?: string }) => call<Synced>(id, '/sync', 'POST', how),
+  /** `url` null: shared no more; `footage`: the folder on a shared disk its media goes through (alone: it is there now; `anyway`: also one with none of it). */
+  share: (id: string, how: { url: string; footage: string } | { url: null } | { footage: string; anyway?: boolean }) => call<{ sharing: Sharing | null }>(id, '/sharing', 'POST', how),
+  sync: (id: string, how: SyncHow) => call<Synced>(id, '/sync', 'POST', how),
   people: (id: string) => call<People>(id, '/people'),
   /** Who a name on GitHub is, before they are let in. */
   findPerson: (id: string, name: string) => call<{ found: { login: string; name: string } }>(id, `/people?find=${encodeURIComponent(name)}`),
@@ -365,6 +377,8 @@ const ERRORS: Record<string, string> = {
   offline: 'errorOffline',
   'signed-out': 'errorSignedOut',
   access: 'errorAccess',
+  /* of a film that is shared here already (use-project-history) */
+  'access-lost': 'errorAccessLost',
   person: 'errorPerson',
   address: 'errorAddress',
   public: 'errorPublic',
@@ -383,6 +397,8 @@ const ERRORS: Record<string, string> = {
   'footage-apart': 'errorFootageApart',
   unwritten: 'errorUnwritten',
   git: 'errorGit',
+  since: 'errorSince',
+  rule: 'errorRule',
 };
 
 /** Whether a refusal with this code has a sentence of ours. */

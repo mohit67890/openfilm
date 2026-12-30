@@ -6,8 +6,9 @@
  *   both made one of a name    a timeline, a graphic, a picture that each added under the same name (or one that only a
  *                              capital or an accent tells apart, which most disks take for the same) are two things: ours
  *                              gets a name of its own beside theirs, and what names it is written again (apart)
- *   a timeline moved           making another timeline the main one swaps two films' folders: the other's edits follow the
- *                              timeline they were made in (the plugin's `aligned`)
+ *   a timeline moved           making another timeline the main one swaps two films' folders, and a new one may take the
+ *                              folder of one deleted: the other's edits follow the timeline they were made in (the
+ *                              plugin's `aligned`)
  *   one side changed it        as that side has it
  *   a file still in use        that one side let go of, and the film made of both plays, stays
  *   no main timeline left      each deleted the one the other kept as theirs: another is made it (the plugin's `mended`)
@@ -217,8 +218,8 @@ async function aligned(repo, sides) {
  */
 export async function joinVersions(repo, { choices, who = '', ...sides }) {
   const hooks = await historyHooks();
-  const { ours: beside, renamed } = await apart(repo, { ...sides, who });
-  const { base, ours, theirs, at } = await aligned(repo, { ...sides, ours: beside });
+  const { base, ours: laid, theirs, at } = await aligned(repo, sides);
+  const { ours, renamed } = await apart(repo, { base, ours: laid, theirs, who });
   const chosen = new Map(choices.map((c) => [`${c.path}\0${c.mine}\0${c.theirs}`, c.keep]));
   /** @type {Version} */
   let joined = new Map();
@@ -250,7 +251,24 @@ export async function joinVersions(repo, { choices, who = '', ...sides }) {
   for (const path of paths) { const had = base.get(path) ?? ours.get(path) ?? theirs.get(path); if (had && !joined.has(path)) gone.set(path, had); }
   if (gone.size) {
     const view = versionView(repo, joined, versionView(repo, gone)), films = [...joined.keys()];
-    for (const h of hooks) for (const path of (await h.keptIn?.(view, films))?.keys() ?? []) { const had = gone.get(path); if (had) joined.set(path, had); }
+    /** @type {Parameters<typeof pointed>[2]} */
+    const moves = [];
+    const names = new Set([...joined.keys()].map(lowered));
+    for (const h of hooks) for (const path of (await h.keptIn?.(view, films))?.keys() ?? []) {
+      const had = gone.get(path);
+      if (!had || joined.has(path) || moves.some(({ from }) => from === path)) continue;
+      /* another file has its name but for a capital or an accent, which most disks take for the same */
+      let to = path;
+      for (let n = 2; names.has(lowered(to)); n += 1) to = path.replace(/(\.[^./]*)?$/, (ext) => `-${n}${ext}`);
+      joined.set(to, had);
+      names.add(lowered(to));
+      if (to !== path) moves.push({ from: path, to, folder: false });
+    }
+    if (moves.length) for (const [path, entry] of joined) {
+      const text = READS.test(path) ? await textOf(repo, path, entry) : null, now = text === null ? null : pointed(text, posix.dirname(path), moves);
+      if (now !== null && now !== text) joined.set(path, await written(repo, now, entry.mode));
+    }
+    renamed.push(...moves.map(({ from, to }) => ({ from: posix.basename(from), to: posix.basename(to) })));
   }
   return { joined, conflicts: [], renamed };
 }

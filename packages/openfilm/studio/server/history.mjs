@@ -232,8 +232,8 @@ export function kindOf({ subject, body }) {
   return { kind, own: kind === 'named' ? shownMessage(subject) : kind === 'parked' ? (parked?.[1] ?? '') : '' };
 }
 
-/** @returns {Told | null} */
-function toldIn(/** @type {string} */ body) {
+/** What a version's message says it changed. @returns {Told | null} */
+export function toldIn(/** @type {string} */ body) {
   const text = /^Openfilm-Summary: (\{.*\})$/m.exec(body)?.[1];
   try { const told = text ? JSON.parse(text) : null; return typeof told?.files === 'number' ? told : null; } catch { return null; }
 }

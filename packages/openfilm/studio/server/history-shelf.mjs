@@ -6,11 +6,12 @@
  * their own computer. One that is not there is said, never made: for a disk not plugged in, a folder of its name on this
  * one would take its place. Nothing here ever takes away a file that arrived whole.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream } from 'node:fs';
-import { access, mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { access, mkdir, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { hostname } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -24,9 +25,12 @@ import { HistoryError, isFull } from './history-store.mjs';
  *   list: () => Promise<Map<string, number>>,
  *   send: (media: Media, from: string, onBytes: (n: number) => void) => Promise<void>,
  *   get: (media: Media, to: string, onBytes: (n: number) => void) => Promise<void>,
- *   aside: (media: Media) => Promise<void>,
+ *   askAgain: (media: Media) => Promise<void>,
+ *   asked: (shas: string[]) => Promise<string[]>,
+ *   whole: (media: Media) => Promise<boolean>,
  * }} Shelf   `list`: the files that are there, by sha256: their sizes (another than the file's own: it is still on its way);
- *   `aside`: one that is damaged goes under another name, so whoever has it whole sends it again
+ *   `askAgain`: noted of one that is not whole here, for whoever sends to look at theirs (`asked`, `whole`): it stays, as a
+ *   disk kept in a cloud may only not have brought all of it yet
  */
 
 export const offline = () => new HistoryError('GitHub cannot be reached', 503, 'offline');
@@ -95,11 +99,13 @@ export function folderShelf(footage = '', film) {
     },
     async send(media, from, onBytes) {
       await there();
-      const tmp = join(dir, `sending-${randomBytes(6).toString('hex')}`);
+      /* one name for it from this folder, so what a copy that was cut off left there is written over by the next */
+      const tmp = join(dir, `sending-${createHash('sha256').update(`${hostname()}\0${from}\0${media.sha256}`).digest('hex').slice(0, 12)}`);
       try {
         for (const at of dirs) await mkdir(at).catch((e) => { if (e.code !== 'EEXIST') throw e; });
         await pipeline(createReadStream(from), checked(media, onBytes), createWriteStream(tmp, { flush: true }));
         await rename(tmp, join(dir, media.sha256));
+        await rm(join(dir, `again-${media.sha256}`), { force: true });
       } catch (e) { throw told(e, footage); }
       finally { await rm(tmp, { force: true }).catch(() => {}); }
     },
@@ -107,8 +113,15 @@ export function folderShelf(footage = '', film) {
       try { await pipeline(createReadStream(join(dir, media.sha256)), checked(media, onBytes), createWriteStream(to)); }
       catch (e) { throw isFull(e) ? e : told(e, footage); }
     },
-    async aside(media) {
-      await rename(join(dir, media.sha256), join(dir, `damaged-${media.sha256.slice(0, 12)}-${randomBytes(3).toString('hex')}`)).catch(() => {});
+    async askAgain(media) { await writeFile(join(dir, `again-${media.sha256}`), '').catch(() => {}); },
+    async asked(shas) {
+      const names = new Set(await readdir(dir).catch(() => /** @type {string[]} */ ([])));
+      return shas.filter((sha) => names.has(`again-${sha}`));
+    },
+    async whole(media) {
+      const good = await pipeline(createReadStream(join(dir, media.sha256)), checked(media, () => {}), async function (from) { for await (const _ of from); }).then(() => true, () => false);
+      if (good) await rm(join(dir, `again-${media.sha256}`), { force: true }).catch(() => {});
+      return good;
     },
   };
 }

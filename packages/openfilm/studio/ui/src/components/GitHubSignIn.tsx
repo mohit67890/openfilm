@@ -5,7 +5,7 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
-import { githubSignIn } from '@/lib/github-account';
+import { githubSignIn, installGit } from '@/lib/github-account';
 import { Ask } from './ProjectHistoryParts';
 
 const EVERY_MS = 1500;
@@ -14,6 +14,7 @@ const openPage = (url: string) => { window.open(url, '_blank', 'noopener'); };
 export function GitHubSignIn({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const t = useT();
   const [step, setStep] = React.useState<{ is: 'ask' | 'starting' | 'no-gh' | 'failed' } | { is: 'code'; code: string; url: string; opened: boolean }>({ is: 'ask' });
+  const [getting, setGetting] = React.useState(false);
   const done = React.useRef(onDone);
   done.current = onDone;
   const waiting = step.is === 'code';
@@ -50,7 +51,21 @@ export function GitHubSignIn({ onDone, onCancel }: { onDone: () => void; onCance
     <Ask key={step.is === 'no-gh' ? 'no-gh' : 'ask'} title={t('versions.signInTitle')} onCancel={cancel}
       body={t(step.is === 'no-gh' ? 'versions.signInHelper' : step.is === 'failed' ? 'versions.signInFailed' : 'versions.signInBody')}
       actions={[quiet,
-        ...(step.is === 'no-gh' ? [{ label: t('versions.signInGetHelper'), weight: 'secondary' as const, onClick: () => void githubSignIn.installer().then(openPage) }] : []),
-        { label: t(step.is === 'no-gh' || step.is === 'failed' ? 'versions.retry' : 'versions.signIn'), weight: 'primary', disabled: step.is === 'starting', onClick: () => void begin() }]} />
+        ...(step.is === 'no-gh' ? [{ label: t('versions.signInGetHelper'), weight: 'secondary' as const, working: getting, disabled: getting,
+          onClick: () => { setGetting(true); void githubSignIn.installer().then((url) => { setGetting(false); openPage(url); }); } }] : []),
+        { label: t(step.is === 'no-gh' || step.is === 'failed' ? 'versions.retry' : 'versions.signIn'), weight: 'primary', working: step.is === 'starting', disabled: step.is === 'starting', onClick: () => void begin() }]} />
+  );
+}
+
+/** Git is not on this computer, and sharing or getting a film needs it: the system's own window that installs it, then once more. */
+export function GitNeeded({ onAgain, onCancel }: { onAgain: () => void; onCancel: () => void }) {
+  const t = useT();
+  return (
+    <Ask key="git" title={t('versions.gitTitle')} body={t('versions.gitBody')} onCancel={onCancel}
+      actions={[
+        { label: t('versions.cancel'), weight: 'quiet', onClick: onCancel },
+        { label: t('versions.gitInstall'), weight: 'secondary', onClick: () => void installGit() },
+        { label: t('versions.retry'), weight: 'primary', onClick: onAgain },
+      ]} />
   );
 }
