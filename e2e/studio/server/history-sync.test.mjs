@@ -34,7 +34,7 @@ const files = (root, under = '') => Object.fromEntries(readdirSync(join(root, un
 }));
 const git = (root, ...args) => execFileSync('git', ['--git-dir', join(root, '.openfilm/history'), ...args], { encoding: 'utf8' }).trim();
 
-const TAB = 'timelines/Clip 2/film.html';
+const TAB = 'timelines/Clip 2/film.html', COVER = 'covers/Wide/film.html';
 /** Ana shares a film of two timelines; Bo opens it. */
 async function pair({ media = 'a shot' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'of-sync-')), hub = join(dir, 'hub.git'), ana = join(dir, 'ana'), bo = join(dir, 'bo');
@@ -42,6 +42,8 @@ async function pair({ media = 'a shot' } = {}) {
   for (const root of [ana, bo]) mkdirSync(join(root, '.openfilm'), { recursive: true });
   put(ana, 'film.html', film(clip('one', 0), clip('two', 10)));
   put(ana, TAB, film(clip('a', 0, '../../assets/tab.mp4'), clip('b', 10, '../../assets/tab.mp4')));
+  put(ana, COVER, film(clip('c', 0, '../../assets/cover.mp4')));
+  put(ana, 'assets/cover.mp4', 'only the cover has this');
   put(ana, 'assets/shot.mp4', media);
   put(ana, 'assets/tab.mp4', 'only the second timeline has this');
   put(ana, '.openfilm/timelines.json', JSON.stringify({ main: 'Whole', names: { 'timelines/Clip 2': 'Second' }, order: ['', 'timelines/Clip 2'] }));
@@ -53,7 +55,7 @@ async function pair({ media = 'a shot' } = {}) {
 }
 const sound = (...roots) => { for (const root of roots) git(root, 'fsck', '--no-dangling', '--strict'); };
 
-test('a film shared and opened elsewhere is the same film: every timeline, its media, its name and its markers', async () => {
+test('a film shared and opened elsewhere is the same film: every timeline and cover, their media, names and markers', async () => {
   const { hub, ana, bo } = await pair();
   assert.deepEqual(files(bo), files(ana));
   assert.equal(json(bo, 'timelines/Clip 2/.openfilm/markers.json')[0].name, 'look here');
@@ -146,7 +148,7 @@ test('markers and names of timelines both changed are joined, not asked about', 
   assert.deepEqual(json(bo, I).order, ['timelines/Clip 2', '', 'timelines/Teaser']);
 });
 
-test('what the person changed in Studio before does not come back over the other\'s newer work, in any timeline', async () => {
+test('what the person changed in Studio before does not come back over the other\'s newer work, in any timeline or cover', async () => {
   const { ana, bo } = await pair();
   const hooks = async (name, root) => { for (const h of await historyHooks()) await h[name]?.(root, null); };
   const told = await historyHooks();
@@ -154,15 +156,18 @@ test('what the person changed in Studio before does not come back over the other
   const tab = join(ana, 'timelines/Clip 2');
   await editProjectFilm(ana, null, [{ op: 'move', clip: 'two', at: 11 }]);
   await editProjectFilm(tab, null, [{ op: 'move', clip: 'b', at: 11 }]);
+  await editProjectFilm(join(ana, 'covers/Wide'), null, [{ op: 'move', clip: 'c', at: 1 }]);
   await studioSync();
   await sync(bo);
   swap(bo, 'film.html', 'at="11"', 'at="20"');
   swap(bo, TAB, 'at="11"', 'at="21"');
+  swap(bo, COVER, 'at="1"', 'at="2"');
   await sync(bo);
   await studioSync();
   await settleProjectFilm(ana);
   await settleProjectFilm(tab);
-  assert.deepEqual([at(ana, 'film.html', 'two'), at(ana, TAB, 'b')], [20, 21]);
+  await settleProjectFilm(join(ana, 'covers/Wide'));
+  assert.deepEqual([at(ana, 'film.html', 'two'), at(ana, TAB, 'b'), at(ana, COVER, 'c')], [20, 21, 2]);
 });
 
 test('a sync taken back is the film as it was, unsaved work too; the next brings theirs again and undoes nobody\'s', async () => {

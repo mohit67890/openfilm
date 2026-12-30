@@ -242,7 +242,7 @@ const GH = ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh'];
 /** The person's GitHub key, as GitHub's own `gh` keeps it (`gh auth login`); null: not signed in, or no gh. @returns {Promise<string | null>} */
 export async function githubToken() {
   for (const gh of GH) {
-    const said = await new Promise((done) => execFile(gh, ['auth', 'token', '--hostname', 'github.com'], { timeout: 15_000, windowsHide: true }, (e, out) => done(e ? null : out.trim())));
+    const said = await new Promise((done) => execFile(gh, ['auth', 'token', '--hostname', 'github.com'], { timeout: 15_000, windowsHide: true }, (e, out) => done(e ? null : out.trim()))).catch(() => null);
     if (said) return /** @type {string} */ (said);
   }
   return null;

@@ -14,7 +14,9 @@ import {
 } from './lib/film-core.mjs';
 import { TOOL_DIR } from 'openfilm/plugin-server';
 import { mergeMarkers, parseMarkers } from './markers.mjs';
-import { timelineName, timelineOuter } from './server/timelines.mjs';
+import { COVERS, PARTS, TIMELINES } from './server/compound.mjs';
+import { compoundOuter } from './server/parts.mjs';
+import { timelineName } from './server/timelines.mjs';
 
 /* what a page may draw with */
 const PICTURE = /\.(html?|css|[cm]?js|json|svg|woff2?|ttf|otf|png|jpe?g|gif|webp|avif|mp4|mov|m4v|webm|mp3|m4a|wav|aac|ogg|opus|flac)$/i;
@@ -64,20 +66,26 @@ export function mergeFilm(base, ours, theirs) {
 /** What the timelines are called and their order (server/timelines.mjs), and Studio's own state of one of them. */
 const INDEX = `${TOOL_DIR}/timelines.json`;
 const TAB = /^timelines\/[^/]+/;
-const isTabState = (/** @type {string} */ path) => TAB.test(path) && STUDIO_STATE.includes(path.replace(/^timelines\/[^/]+\//, ''));
+/** The folder of a film inside the film, at any depth: another timeline, a cover, a compound clip. Each is edited, and remembered, as a film of its own. */
+const INNER = /^(?:(?:timelines|covers|parts)\/[^/]+\/)+/;
+const isInnerState = (/** @type {string} */ path) => INNER.test(path) && STUDIO_STATE.includes(path.replace(INNER, ''));
 
-/** The project's other timelines, each a folder with a film of its own. @param {string} root @returns {string[]} */
-function tabsOf(root) {
-  let names = /** @type {string[]} */ ([]);
-  try { names = readdirSync(join(root, 'timelines')); } catch { /* it has none */ }
-  return names.map((name) => `timelines/${name}`).filter((tab) => statSync(join(root, tab, FILM_FILE), { throwIfNoEntry: false })?.isFile());
+/** The films inside the one at `root`, by their folders. @param {string} root @param {string} [under] @returns {string[]} */
+function filmsIn(root, under = '') {
+  return [TIMELINES, COVERS, PARTS].flatMap((kind) => {
+    let names = /** @type {string[]} */ ([]);
+    try { names = readdirSync(join(root, under, kind)); } catch { /* it has none */ }
+    return names.map((name) => `${under}${kind}/${name}`)
+      .filter((folder) => statSync(join(root, folder, FILM_FILE), { throwIfNoEntry: false })?.isFile())
+      .flatMap((folder) => [folder, ...filmsIn(root, `${folder}/`)]);
+  });
 }
 
-/** The film and every other timeline of it, with what each uses; what they are called, and each one's own state. @param {string} root */
+/** The film and every one inside it, with what each uses; what they are called, and each one's own state. @param {string} root */
 async function keptOf(root) {
-  const tabs = tabsOf(root);
-  const held = await filmClosure(folderView(root), tabs.map((tab) => `${tab}/${FILM_FILE}`));
-  for (const path of [INDEX, ...tabs.flatMap((tab) => STUDIO_STATE.map((state) => `${tab}/${state}`))]) {
+  const inner = filmsIn(root);
+  const held = await filmClosure(folderView(root), inner.map((folder) => `${folder}/${FILM_FILE}`));
+  for (const path of [INDEX, ...inner.flatMap((folder) => STUDIO_STATE.map((state) => `${folder}/${state}`))]) {
     const size = statSync(join(root, path), { throwIfNoEntry: false });
     if (size?.isFile()) held.set(path, size.size);
   }
@@ -111,7 +119,7 @@ const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.filter((x) => t
  * of those, or it does not read. @param {string} path @param {string | null} base @param {string} ours @param {string} theirs
  */
 function joinState(path, base, ours, theirs) {
-  if (path !== INDEX && !STUDIO_STATE.includes(path) && !isTabState(path)) return null;
+  if (path !== INDEX && !STUDIO_STATE.includes(path) && !isInnerState(path)) return null;
   try {
     const [b, o, t] = [base ?? 'null', ours, theirs].map((text) => JSON.parse(text));
     if (path.endsWith('/markers.json')) return `${JSON.stringify(mergeMarkers(parseMarkers(b), parseMarkers(o), parseMarkers(t)), null, 2)}\n`;
@@ -126,7 +134,7 @@ function joinState(path, base, ours, theirs) {
 
 /** @type {import('openfilm/plugin-server').HistoryHooks} */
 export const history = {
-  whole: timelineOuter,
+  whole: compoundOuter,
   kept: keptOf,
   /* the same, read from a version's files (an earlier Studio's history brought up to date, history-migrate.mjs) */
   keptIn: (view) => filmClosure(view),
@@ -134,7 +142,7 @@ export const history = {
   /* before a version is saved: a write of an agent's not merged yet is merged first, so the version has the person's
      edits (person-edits.mjs) */
   async settle(root) {
-    for (const film of [root, ...tabsOf(root).map((tab) => join(root, tab))]) {
+    for (const film of [root, ...filmsIn(root).map((folder) => join(root, folder))]) {
       await settleProjectFilm(film);
       await settleFiles(film);
     }
@@ -146,7 +154,7 @@ export const history = {
   /* film.html put back as a version had it: the person's edits kept over agents' writes are let go */
   replaced(root, paths) {
     if (!paths || paths.includes(FILM_FILE)) filmReplaced(root);
-    for (const tab of tabsOf(root)) if (!paths || paths.includes(`${tab}/${FILM_FILE}`)) filmReplaced(join(root, tab));
+    for (const folder of filmsIn(root)) if (!paths || paths.includes(`${folder}/${FILM_FILE}`)) filmReplaced(join(root, folder));
   },
   async summary({ before, after, paths }) {
     const was = clipsOf((await before(FILM_FILE)) ?? '');
@@ -174,7 +182,7 @@ export const history = {
   },
   restorable: [FILM_FILE],
   /* kept with versions only since films are shared: a version from before says nothing of them */
-  unsaid: (path) => path === INDEX || isTabState(path),
+  unsaid: (path) => path === INDEX || isInnerState(path),
   join: joinState,
   /* a file as a person knows it: the timeline it is of */
   part(path, read) {
