@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The film library's actions (its plugin.json `actions`, src/actions.mjs in openfilm): `look`, `render`, `track` and
- * `captions`, which an agent, a person or a script runs as `openfilm film look`, `openfilm film render`…. Each runs the film's own
+ * The film library's actions (its plugin.json `actions`, src/actions.mjs in openfilm): `look`, `render`, `track`,
+ * `captions` and `markers`, which an agent, a person or a script runs as `openfilm film look`, `openfilm film render`…. Each runs the film's own
  * look or render as its command does (`openfilm/plugin-command` runFilmCommand): a new terminal project shown in Studio first,
  * ffmpeg needed, the browser fetched once.
  */
@@ -46,4 +46,13 @@ export async function captions(input, { cwd }) {
   if (!root) return { ok: false, lines: ['Run film captions inside an OpenFilm project.'] };
   const { captionsOf } = await import('./server/caption-write.mjs');
   return captionsOf(root, input, cwd);
+}
+
+/** @param {Record<string, unknown>} _input @param {Context} context */
+export async function markers(_input, { cwd }) {
+  const { projectAround } = await import('openfilm/kernel/project-folder');
+  const root = projectAround(cwd);
+  if (!root) return { ok: false, lines: ['Run film markers inside an OpenFilm project.'] };
+  const { markersOf } = await import('./server/marker-list.mjs');
+  return markersOf(root);
 }

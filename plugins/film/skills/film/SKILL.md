@@ -11,7 +11,7 @@ A folder:
 - `film.html`: the film. The person edits it in Studio at any moment: read it right before you change it, and change only what you mean to. Take a file out of it before you delete the file, so the film never points at one that is gone.
 - Pages (`*.html`): pictures written as code, with the files they load by relative path.
 - `assets/`: media files (video, pictures, sound). The person sees every one in Studio: keep only what the film can use, and delete the pieces you made them from.
-- Files and folders starting with a dot (`.openfilm`, `.git`) belong to the tools: leave them.
+- Files and folders starting with a dot (`.openfilm`, `.git`) belong to the tools: leave them. The markers the person set on Studio's timeline are kept there: `openfilm film markers` prints them, each with its time, name and color, the clips there and the words said around it.
 
 Studio can merge the person's timeline edits back into `film.html` when an outside tool overwrites it with an older copy. Before a large edit, the person can open **Version history** in Studio and choose **Save version**. To return the project to a saved version, select it there and choose **Restore this version**.
 
@@ -104,7 +104,7 @@ Use the clip's source in/out seconds, with the out point excluded. Frame 0 start
 - A heavy picture (a path tracer) takes its samples inside `frame(t, { sample, samples, preview })`, each seeded by its number: few when `preview` is true (Studio, `openfilm film look`), all of them otherwise; a long frame calls `window.filmHost?.progress?.()` as it goes (SPEC.md §3).
 - A page has no sound: every sound is a clip in film.html. A shot's sound effect goes at the film second it plays: the page clip's `at`, plus the page's t, less the clip's in point (a hit at t = 2 in a clip at 5 goes at 7). When you move the page clip, move its sounds with it.
 
-The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself, unless the film has a caption track already; never draw subtitles in a page. To put its words right, or end its lines elsewhere, change no time: `openfilm film captions` prints what was heard as text, and `openfilm film captions --lines <file>`, one caption a line, times your lines by it and writes the track again; lines of one part of a long recording leave the rest as it was heard.
+The words of a sound or a video are a WebVTT beside it with the same name (`vo/1.wav` → `vo/1.vtt`): a cue per subtitle line, a timestamp tag at each word. When the first words timed this way come in, Studio adds a caption track of them to film.html by itself, unless the film has a caption track already; never draw subtitles in a page. To put its words right, or end its lines elsewhere, change no time: `openfilm film captions` prints what was heard as text, and `openfilm film captions --lines <file>`, one caption a line, times your lines by it and writes the track again; lines of one part of a long recording leave the rest as it was heard. Those times are the recording's: `openfilm film captions --timeline` prints what the film says as it is cut now, at the film's times. Read that to find a place by its words.
 
 ## Timelines
 
