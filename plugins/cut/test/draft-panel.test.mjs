@@ -55,9 +55,10 @@ test('the film’s values are changed where they stand', { timeout: 120_000, ski
       await page.getByRole('option', { name: choice }).click();
     };
 
-    /* two lists, what matters and no more */
+    /* three lists, what matters and no more */
+    await value('Description').waitFor();
     const lists = await panel.locator('dl').evaluateAll((all) => all.map((dl) => [...dl.querySelectorAll('dt')].map((dt) => dt.textContent)));
-    assert.deepEqual(lists, [['Name', 'Ratio', 'Resolution', 'Frame rate', 'Film speed'], ['Location', 'Proxies', 'Color space']]);
+    assert.deepEqual(lists, [['Name', 'Ratio', 'Resolution', 'Frame rate', 'Film speed'], ['Location', 'Proxies', 'Color space'], ['Social title', 'Description']]);
 
     /* the film's speed: most of it plays at 1×; at 2× and back, each clip is as it was */
     const before = await clips();
@@ -111,6 +112,28 @@ test('the film’s values are changed where they stand', { timeout: 120_000, ski
     /* its proxies: Studio's own setting */
     await pick('Proxies', /^Off/);
     await until(async () => (await (await fetch(`${studio.origin}/api/prefs`, { headers: { 'x-openfilm-key': studio.key, cookie: (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ') } })).json()).proxies?.on, false, 'proxies off');
+
+    /* what it is posted with: three titles at most, room for the next one until then */
+    const social = async () => JSON.parse(await readFile(join(root, '.openfilm', 'social.json'), 'utf8').catch(() => 'null'));
+    const title = (n) => panel.getByRole('textbox', { name: `Social title ${n}`, exact: true });
+    for (const [i, words] of ['Walking at night', 'Night walk', 'Third'].entries()) {
+      assert.equal(await panel.getByRole('textbox', { name: /^Social title/ }).count(), i + 1);
+      await title(i + 1).fill(words);
+      await title(i + 1).press('Enter');
+    }
+    await until(social, { titles: ['Walking at night', 'Night walk', 'Third'] }, 'three titles');
+    assert.equal(await panel.getByRole('textbox', { name: /^Social title/ }).count(), 3);
+    await title(3).fill('Another');
+    await title(3).press('Escape');
+    assert.equal(await title(3).inputValue(), 'Third', 'Esc puts it back');
+    /* one left empty goes, those after it move up; a description is kept while it is written, its lines too */
+    await title(1).fill('');
+    await value('Description').getByRole('textbox').fill('What I heard\nand where');
+    await until(social, { titles: ['Night walk', 'Third'], description: 'What I heard\nand where' }, 'kept with nothing pressed');
+    assert.equal(await title(1).inputValue(), 'Night walk');
+    /* written by an agent meanwhile: shown where it stands */
+    await writeFile(join(root, '.openfilm', 'social.json'), JSON.stringify({ titles: ['From the agent'], description: 'Its words' }));
+    await until(async () => [await title(1).inputValue(), await title(2).inputValue(), await value('Description').getByRole('textbox').inputValue()], ['From the agent', '', 'Its words'], 'the agent’s');
 
     /* its name: Esc puts it back, Enter keeps it; the project's folder and its name at the top follow */
     const name = value('Name').getByRole('textbox');

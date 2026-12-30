@@ -331,6 +331,38 @@
             "additionalProperties": false
           },
           "run": "actions.mjs#markers"
+        },
+        "social": {
+          "title": {
+            "en": "Titles and description",
+            "zh-CN": "发布标题和简介",
+            "ja": "投稿のタイトルと説明",
+            "ko": "게시 제목과 설명",
+            "es": "Títulos y descripción"
+          },
+          "description": "What the film is posted with, kept in the project's details in Studio: up to three titles to choose from, and one description. The whole project's, from any timeline's folder. With nothing given: prints them, and changes nothing. With titles: they take the place of all there are, so give again the ones to keep. With description: it takes the place of the one there. Read them first, and keep what the person wrote unless they ask for a change. YouTube takes 100 characters in a title and 5,000 in a description.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "titles": {
+                "description": "The titles, in order: --titles once for each. An empty one is left out.",
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "description": {
+                "description": "The description, with its line breaks; empty takes it away.",
+                "type": "string",
+                "maxLength": 10000
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#social"
         }
       }
     }

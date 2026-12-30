@@ -14,6 +14,7 @@ import { editProjectFilm, settleProjectFilm } from '../../../plugins/film/server
 import { writePartFilm } from '../../../plugins/film/server/parts.mjs';
 import { createTimeline, deleteTimeline, listTimelines, makeMainTimeline } from '../../../plugins/film/server/timelines.mjs';
 import { readFilmFile } from '../../../plugins/film/lib/film-doc.mjs';
+import { writeSocial } from '../../../plugins/film/server/social.mjs';
 
 before(() => {
   process.env.OPENFILM_TRASH_DIR = mkdtempSync(join(tmpdir(), 'of-sync-trash-'));
@@ -277,7 +278,7 @@ test('a timeline deleted by one and changed by the other is asked about; one onl
   assert.equal(read(bo, 'assets/tab.mp4'), 'only the second timeline has this', 'what it plays is there still');
 });
 
-test('markers and names of timelines both changed are joined, not asked about', async () => {
+test('markers, names of timelines and what the film is posted with, both changed, are joined, not asked about', async () => {
   const { ana, bo } = await pair();
   const M = 'timelines/Clip 2/.openfilm/markers.json', I = '.openfilm/timelines.json';
   put(ana, M, JSON.stringify([...json(ana, M), { id: 'm2', t: 5, name: 'Ana\'s', color: 'blue' }]));
@@ -285,8 +286,12 @@ test('markers and names of timelines both changed are joined, not asked about', 
   put(ana, 'timelines/Teaser/film.html', film(clip('t', 0, '../../assets/shot.mp4')));
   put(ana, I, JSON.stringify({ main: 'Whole', names: { 'timelines/Clip 2': 'Second', 'timelines/Teaser': 'Teaser' }, order: ['', 'timelines/Clip 2', 'timelines/Teaser'] }));
   put(bo, I, JSON.stringify({ main: 'Whole', names: { 'timelines/Clip 2': 'The storm' }, order: ['timelines/Clip 2', ''] }));
+  const S = '.openfilm/social.json';
+  await writeSocial(ana, { titles: ['A title'] });
+  await writeSocial(bo, { description: 'Some words' });
   await sync(ana);
   await sync(bo);
+  assert.deepEqual(json(bo, S), { titles: ['A title'], description: 'Some words' });
   assert.deepEqual(json(bo, M).map((m) => m.name).sort(), ['Ana\'s', 'Bo\'s', 'look here']);
   assert.deepEqual(json(bo, I).names, { 'timelines/Clip 2': 'The storm', 'timelines/Teaser': 'Teaser' });
   assert.deepEqual(json(bo, I).order, ['timelines/Clip 2', '', 'timelines/Teaser']);

@@ -63,6 +63,7 @@ import {
 } from 'lucide-react';
 import { LibraryIcon } from './LibraryIcon';
 import { PlusButton } from './library-page/PlusAct';
+import { useEditTemplate } from './library/edit-template';
 import { useT } from '@/i18n';
 import { saveToEntry, type OwnFolder } from '@/lib/library-places';
 import { RESOURCE_TILE_SIZE, type ResourceView } from '@/lib/resource-center';
@@ -399,6 +400,7 @@ export function MediaPool({
   const [confirm, setConfirm] = React.useState<{ targets: { path: string; folder: boolean }[]; name: string } | null>(null);
   const [uploads, setUploads] = React.useState<Upload[]>([]);
   const [notice, setNotice] = React.useState<string | null>(null);
+  const editTemplate = useEditTemplate((e) => setNotice(e instanceof Error ? e.message : String(e)));
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
   const [osDrag, setOsDrag] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -906,6 +908,12 @@ export function MediaPool({
     const files = keys.flatMap((key) => { const item = itemByKey.get(key); return item?.type === 'file' && canAdd(item.file) ? [item.file] : []; });
     if (round.put) round.put(files); else for (const file of files) onAdd(file);
   } : null;
+  /* the mark at a tile's corner: into the film, beside one; else a template of one's own is changed */
+  const cornerOf = (file: WorkspaceResource): React.ComponentProps<typeof PlusButton> | undefined => {
+    if (putIn && canAdd(file)) return { words: t('filmLibrary.put'), onPress: () => putIn(dragKeys(file.path)) };
+    const [edit] = editTemplate([file]);
+    return edit && { words: edit.label, onPress: edit.onSelect, act: edit.id, mark: edit.icon };
+  };
   const putEntries = (keys: readonly string[]): ContextMenuEntry[] => (putIn && keys.some((key) => { const item = itemByKey.get(key); return item?.type === 'file' && canAdd(item.file); }) ? [
     { id: 'put', label: t('filmLibrary.put'), icon: <ArrowUpRight size={14} />, onSelect: () => putIn(keys) }, { id: 'put-sep', separator: true }] : []);
   const fileMenu = (file: WorkspaceResource): ContextMenuEntry[] => [
@@ -1592,7 +1600,7 @@ export function MediaPool({
                 moving={() => dragKeys(item.file.path)}
                 dragFiles={() => inSaved || browser?.fromProject ? [] : dragKeys(item.file.path).flatMap(key => { const entry = itemByKey.get(key); return entry?.type === 'file' ? [entry.file] : []; })}
                 onPress={(e) => press(item, e)}
-                {...(putIn && canAdd(item.file) ? { put: { words: t('filmLibrary.put'), run: () => putIn(dragKeys(item.file.path)) } } : {})}
+                corner={cornerOf(item.file)}
                 onOpen={browser?.onOpen ? () => browser.onOpen!(item.file) : undefined}
                 typeText={browser?.badge?.(item.file) ?? badgeOf?.(item.file) ?? (item.file.bundle ? t(`saved.kind_${item.file.bundle.kind}`) : item.file.kind === 'mg' ? t('assets.kindPage') : extOf(item.file.name).toUpperCase())}
                 library={inSaved}
@@ -1807,8 +1815,8 @@ function FileTile(p: {
   /** Plain project files a multi-drag carries to the timeline (empty when not one multi-drop handles). */
   dragFiles: () => ResourceDragItem[];
   onOpen?: (() => void) | undefined;
-  /** beside a film: ＋ at its corner puts it in */
-  put?: { words: string; run: () => void };
+  /** what a mark at its corner does: beside a film ＋ puts it in; a pencil changes a motion graphic kept as a template */
+  corner?: React.ComponentProps<typeof PlusButton> | undefined;
   onPress: (e?: React.MouseEvent) => void; onMenu: (e: React.MouseEvent) => void; onRename: (name: string) => void; onCancelRename: () => void;
   /** A link to media kept elsewhere: what to say of it (where it is kept, or that it cannot be reached). */
   linkLabel?: string;
@@ -1931,7 +1939,7 @@ function FileTile(p: {
               {p.duration ? <span className="shrink-0 rounded bg-black/65 px-1 text-[10.5px] tabular-nums leading-[16px] text-white">{p.duration}</span> : null}
             </div>
           ) : null}
-          {p.put && !p.file.link?.missing ? <PlusButton words={p.put.words} onPress={p.put.run} /> : null}
+          {p.corner && !p.file.link?.missing ? <PlusButton {...p.corner} /> : null}
           {bundle?.kind === 'group' && bundle.count ? (
             <span className="absolute bottom-1 left-1 z-10 flex items-center gap-0.5 rounded bg-black/65 px-1 text-[10.5px] tabular-nums leading-[16px] text-white"><Layers size={10} />{bundle.count}</span>
           ) : null}

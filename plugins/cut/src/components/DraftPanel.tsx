@@ -1,13 +1,15 @@
 /**
- * The film itself, shown when nothing is selected: what matters of it and no more, in two lists. The film's own first (its
- * name, which is the project's, its canvas, its rate, its speed), then how it is kept and played. What can be changed is
+ * The film itself, shown when nothing is selected: what matters of it and no more, in three lists. The film's own first (its
+ * name, which is the project's, its canvas, its rate, its speed), then how it is kept and played, then what it is posted
+ * with. What can be changed is
  * changed where it stands: words until they are pointed at, then a field.
  */
 import * as React from 'react';
 import { FolderOpen } from 'lucide-react';
+import { toast } from 'openfilm/studio';
 import { useProxyPrefs } from 'openfilm/studio/react';
 import { MenuSelect } from 'openfilm/studio/ui';
-import { customFilmFrame, filmFrameOf, filmFrameRatio, formatTimecode, FRAME_RATES, stageRatioName, type FilmFrameId, type MotionBlur } from '@openfilm/film/page';
+import { customFilmFrame, filmApi, filmFrameOf, filmFrameRatio, formatTimecode, FRAME_RATES, stageRatioName, type FilmFrameId, type FilmSocial, type MotionBlur } from '@openfilm/film/page';
 import { canvasPicked, CANVAS_SIDE, canvasSide, originalShape, shaped } from '../lib/canvas-fit';
 import { CANVAS_RATIOS, canvasRatioLabel } from './FramePicker';
 import { NumField } from './inspector-fields';
@@ -181,6 +183,7 @@ export function DraftPanel({
           <MotionBlurRows t={t} controls={exportMotionBlur ?? null} />
           <Row name={say('color')}><p>Rec.709 SDR</p></Row>
         </dl>
+        {project ? <Social key={project.id} say={say} project={project.id} /> : null}
       </div>
   );
   return (
@@ -247,6 +250,94 @@ function NameField({ label, name, onRename }: { label: string; name: string; onR
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Escape') { e.stopPropagation(); back.current = true; }
         if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+      }} />
+  );
+}
+
+/** How many titles a film is given to choose from (plugins/film/server/social.mjs). */
+const TITLES = 3;
+
+/** What the film is posted with: its titles, always with room for one more until there are three, and its description. */
+function Social({ say, project }: { say: (key: string) => string; project: string }) {
+  const [kept, setKept] = React.useState<FilmSocial | null>(null);
+  /* what is on its way there, and how many went: an answer from before one of them is not shown over it */
+  const writes = React.useRef({ waiting: 0, made: 0 });
+  /* read again while it is seen: an agent writes it too, in the app or out of it, and so does another timeline's tab */
+  React.useEffect(() => {
+    const read = () => {
+      const { waiting, made } = writes.current;
+      if (waiting || document.hidden) return;
+      void filmApi.social(project).then((now) => { if (writes.current.made === made) setKept(now); }, () => {});
+    };
+    read();
+    const again = window.setInterval(read, 2000);
+    return () => window.clearInterval(again);
+  }, [project]);
+  if (!kept) return null;
+  const save = (patch: Partial<FilmSocial>) => {
+    writes.current.waiting++;
+    writes.current.made++;
+    setKept({ ...kept, ...patch });
+    void filmApi.patchSocial(project, patch).then((now) => { if (writes.current.waiting === 1) setKept(now); }, (e: Error) => { toast(e.message, { error: true }); })
+      .finally(() => { writes.current.waiting--; });
+  };
+  const titles = [...kept.titles, ''].slice(0, TITLES);
+  return (
+    <dl className={styles.list} data-section="film-social">
+      <Row name={say('socialTitle')} hint={say('socialTitleHint')}>
+        {titles.map((title, i) => (
+          <Words key={i} line label={`${say('socialTitle')} ${i + 1}`} value={title} placeholder={say('socialTitleAdd')} most={300}
+            onKeep={(next) => save({ titles: titles.map((one, at) => (at === i ? next : one)).filter(Boolean) })} />
+        ))}
+      </Row>
+      <Row name={say('socialText')} hint={say('socialTextHint')}>
+        <Words label={say('socialText')} value={kept.description} placeholder={say('socialTextAdd')} most={10_000} onKeep={(description) => save({ description })} />
+      </Row>
+    </dl>
+  );
+}
+
+/**
+ * Words of one's own, typed where they stand and kept as they are written: a moment after the last of them, and as one
+ * goes on to something else. Esc puts back what was there. `line`: all in one line, and Enter is done.
+ */
+function Words({ label, value, placeholder, most, line = false, onKeep }: {
+  label: string; value: string; placeholder: string; most: number; line?: boolean; onKeep: (next: string) => void;
+}) {
+  const [text, setText] = React.useState(value);
+  const now = React.useRef(text);
+  now.current = text;
+  const kept = React.useRef(value);
+  const before = React.useRef(value);
+  const timer = React.useRef(0);
+  /* written elsewhere meanwhile, and not here */
+  React.useEffect(() => {
+    if (value === kept.current) return;
+    if (now.current.trim() === kept.current) setText(value);
+    kept.current = value;
+  }, [value]);
+  const keep = React.useRef(() => {});
+  keep.current = () => {
+    window.clearTimeout(timer.current);
+    const next = now.current.trim();
+    if (next === kept.current) return;
+    kept.current = next;
+    onKeep(next);
+  };
+  React.useEffect(() => () => keep.current(), []);
+  return (
+    <textarea className={line ? styles.words : `${styles.words} ${styles.box}`} rows={line ? 1 : 5} value={text} maxLength={most} placeholder={placeholder} aria-label={label}
+      onFocus={() => { before.current = now.current; }} onBlur={() => keep.current()}
+      onChange={(e) => {
+        setText(line ? e.target.value.replace(/\s*\n\s*/g, ' ') : e.target.value);
+        window.clearTimeout(timer.current);
+        /* a title emptied to be written again stays where it is: it goes, and those after it move up, once it is left empty */
+        timer.current = window.setTimeout(() => { if (!line || now.current.trim()) keep.current(); }, 900);
+      }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Escape') { e.stopPropagation(); now.current = before.current; setText(before.current); }
+        if (e.key === 'Escape' || (line && e.key === 'Enter')) { e.preventDefault(); e.currentTarget.blur(); }
       }} />
   );
 }

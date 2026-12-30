@@ -3375,11 +3375,13 @@ test('a project package checks declared stills, pages and caption files before d
   for (const src of sources) assert.equal(entries.get(`Restored/${src}`).toString(), 'restored');
 });
 
-test('local ZIP and folder backups preserve the film markers without selecting optional history or chat', async () => {
+test('local ZIP and folder backups preserve the film markers and what it is posted with, without selecting optional history or chat', async () => {
   const dir = fullProject();
   const file = '.openfilm/markers.json';
   const markers = JSON.stringify([{ id: 'sound', name: '声音开始', t: 0.3, color: 'red' }]);
   writeFileSync(join(dir, file), markers);
+  const social = JSON.stringify({ titles: ['A title'], description: '' });
+  writeFileSync(join(dir, '.openfilm/social.json'), social);
   const nested = join(dir, 'timelines', 'Cut');
   mkdirSync(join(nested, '.openfilm'), { recursive: true });
   writeFileSync(join(nested, 'film.html'), filmHtml({ tracks: [] }));
@@ -3390,6 +3392,7 @@ test('local ZIP and folder backups preserve the film markers without selecting o
   const archive = await exported({ kind: 'project' }, 'Marker zip', dir);
   const entries = zipEntries(archive.out);
   assert.equal(entries.get(`Marker zip/${file}`).toString(), markers);
+  assert.equal(entries.get('Marker zip/.openfilm/social.json').toString(), social);
   assert.equal(entries.get(`Marker zip/timelines/Cut/${file}`).toString(), '[]');
 });
 

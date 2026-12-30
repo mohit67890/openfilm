@@ -386,7 +386,13 @@
     "proxiesHint": "プレビューで重い素材の小さなコピーを再生します。このコンピューターのすべてのプロジェクトに共通です。書き出しには常に元の素材を使います。",
     "on": "オン",
     "off": "オフ",
-    "color": "色空間"
+    "color": "色空間",
+    "socialTitle": "投稿タイトル",
+    "socialTitleHint": "3つまで。投稿するときに選べます。YouTubeは100文字までです。",
+    "socialTitleAdd": "タイトルを追加",
+    "socialText": "説明文",
+    "socialTextHint": "投稿するときの説明文です。タイトルと説明文は、エージェントも読み書きできます。",
+    "socialTextAdd": "説明文を追加"
   },
   "editorTools": {
     "allTracksHeight": "すべてのトラックの高さ",

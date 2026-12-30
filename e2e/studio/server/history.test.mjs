@@ -660,3 +660,17 @@ test('film.html missing: only it comes back from a version; every other file sta
   /* film.html there: the whole version is the way */
   await rejects(restoreLost(root, first), 'dirty');
 });
+
+test('titles and the description the film is posted with go with its versions; a version from before there were any leaves them', async () => {
+  const root = project(), file = join(root, '.openfilm', 'social.json');
+  const said = (title) => JSON.stringify({ titles: [title], description: '' });
+  const before = await saveVersion(root);
+  writeFileSync(file, said('First'));
+  const first = await saveVersion(root);
+  writeFileSync(file, said('Second'));
+  await saveVersion(root);
+  await checkoutVersion(root, before);
+  assert.equal(readFileSync(file, 'utf8'), said('Second'));
+  await checkoutVersion(root, first);
+  assert.equal(readFileSync(file, 'utf8'), said('First'));
+});

@@ -189,6 +189,7 @@ test("a graphic's parts, on the timeline, the picture and beside it, and its cod
     const kept = await cut();
     await keeping.getByRole('button', { name: 'Show' }).click();
     const template = page.locator('[data-media-path="saved/OpenFilm Packs/My presets/word"]:visible');
+    await template.getByRole('button', { name: 'Edit template' }).waitFor();
     await template.click();
     await page.locator('[data-source-preview]').waitFor();
     await template.click({ button: 'right' });

@@ -127,6 +127,7 @@ import { kdenliveMixXml, canWriteKdenliveMix } from './kdenlive-edit.mjs';
 import { PREPARE_KDENLIVE, kdenliveDelivery, kdenliveCut, matchesKdenliveSource } from './kdenlive-cut.mjs';
 import { OPEN_IN_BLENDER, confirmBlenderMovieClocks, linkedBlenderClock, openInBlenderCommand } from './otio-blender.mjs';
 import { MARKERS_FILE, readMarkers } from '../markers.mjs';
+import { SOCIAL_FILE } from './social.mjs';
 import { markHevcStraightAlpha } from './hevc-alpha.mjs';
 import { containMotion, exportStem, frameSpan, NLE_FPS, nleFps, nleRate, nleShared, ownLook, ownSize, plainFootageCss, planNleTimeline, probeSource, soundStem, xmemlDocument } from './nle.mjs';
 import { draftFile, draftLibrary, draftsRoot, jianyingClipLook, jianyingDraft, jianyingTimelines } from './jianying.mjs';
@@ -904,8 +905,8 @@ export async function projectFiles(root, parts, skip, active = FILM_FILE) {
   }
   /* of Studio's folder, what the plugins share of it (their manifests' `shares`: the film's settings and subtitles' look,
      a board), so the copy is laid out and made as this one */
-  // Keep timeline names and each film's editing state, never the child projects' ids, chats or caches.
-  const shared = [...projectShares(), MARKERS_FILE, `${TOOL_DIR}/timelines.json`];
+  // Keep timeline names, what the film is posted with and each film's editing state, never the child projects' ids, chats or caches.
+  const shared = [...projectShares(), MARKERS_FILE, SOCIAL_FILE, `${TOOL_DIR}/timelines.json`];
   if (state.has('')) files.push(...filesOf(root, shared));
   for (const { name } of files.filter(({ name }) => name.endsWith('/' + FILM_FILE))) {
     const folder = name.slice(0, -FILM_FILE.length - 1);

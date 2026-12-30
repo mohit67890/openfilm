@@ -15,6 +15,8 @@
  *                                is done to it); the pages showing the project are told it (`{ type: 'markers' }`)
  *   projects/<p>/settings        the editor's settings of the film (frame rate, tracks' names and heights, motion
  *                                blur): GET → { settings }, PATCH → { settings } (null takes one away)
+ *   projects/<p>/social          what the film is posted with (social.mjs), the whole project's: GET → { social: { titles,
+ *                                description } }, PATCH { titles?, description? } → { social }
  *   projects/<p>/films           a compound clip's film: POST { name, film } → { folder }, written in a folder of its
  *                                own under parts/ as it is made; GET ?folder= → { film }, read as it is taken apart
  *   projects/<p>/films/open      POST { folder } → { project }: one opened to edit, a project of its own served from
@@ -79,6 +81,7 @@ import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
 import { folderMoved as personEditsMoved, forgetWithin as forgetPersonEdits } from './server/person-edits.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
+import { readSocial, writeSocial } from './server/social.mjs';
 import { copyTimeline } from './server/timeline-copy.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
@@ -908,6 +911,12 @@ export default (studio) => {
       const body = await studio.readJson(req);
       if (!isRecord(body)) throw new studio.HttpError(400, `which settings? { fps? (${FRAME_RATES.join(', ')}), trackNames?, trackHeights?, motionBlur? }`);
       return { settings: await patchProjectSettings(await root(params.project), body) };
+    },
+    'GET /projects/:project/social': async ({ params }) => ({ social: await readSocial(await root(params.project)) }),
+    'PATCH /projects/:project/social': async ({ req, params }) => {
+      const body = await studio.readJson(req);
+      if (!isRecord(body)) throw new studio.HttpError(400, 'what is it posted with? { titles?, description? }');
+      return { social: await writeSocial(await root(params.project), body) };
     },
 
     /* a compound clip's film: written in a folder of its own under parts/ as it is made, read as it is taken apart (the
