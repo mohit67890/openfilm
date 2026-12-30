@@ -17,6 +17,7 @@ import {
 } from '@/lib/project-sources';
 import { CardButton } from './Card';
 import { ConfirmDialog } from './ConfirmDialog';
+import { GitHubSignIn } from './GitHubSignIn';
 
 /** Both the sidebar and Projects open existing folders first and ask before starting a film in a plain folder. */
 export function useProjectImports({ onOpen, onError, setBusy }: {
@@ -481,6 +482,8 @@ export function GitHubDialog({
   const running = starting || job?.state === 'running';
 
   const [offerVideo, setOfferVideo] = React.useState(false);
+  /* a private film, and nobody signed in to GitHub here: that first, then it is got again */
+  const [signingIn, setSigningIn] = React.useState(false);
   const say = React.useCallback((code: string | null | undefined, message: string) => {
     const key = fetchErrorKey(code);
     setOfferVideo(code === 'remix-video');
@@ -504,7 +507,8 @@ export function GitHubDialog({
       if (!last || !current()) return;
       if (last.state === 'done' && last.project) onDone(last.project.id);
       else if (last.state === 'failed') {
-        if (last.code !== 'cancelled') say(last.code, last.error ?? '');
+        if (last.code === 'signed-out') setSigningIn(true);
+        else if (last.code !== 'cancelled') say(last.code, last.error ?? '');
         setJob(null);
       }
     } catch (e) {
@@ -561,6 +565,7 @@ export function GitHubDialog({
   } : null;
 
   const ready = looksLikeRepoUrl(url) && !running;
+  if (signingIn) return <GitHubSignIn onCancel={() => setSigningIn(false)} onDone={() => { setSigningIn(false); void get(url.trim()); }} />;
   const failed = error ? <p role="alert" className="text-[12.5px] leading-snug text-[var(--err)]">{error}</p> : null;
   return (
     /* Escape minimizes a download that can be (a stray key does not throw it away); its × still cancels it */

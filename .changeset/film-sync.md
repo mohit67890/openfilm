@@ -2,4 +2,4 @@
 "openfilm": minor
 ---
 
-Share a film and work on it with others: Version history has Share and Sync, through a private repository of yours on GitHub. Work on different timelines is joined; when two of you changed the same one, you are asked which to keep.
+Share a film and work on it with others: Version history has Share and Sync, through a private repository of yours on GitHub. Sign in and invite people by their GitHub name without leaving OpenFilm. A dot on the button says when someone sent something. Work on different timelines is joined; when two of you changed the same one, you watch both and pick which to keep.

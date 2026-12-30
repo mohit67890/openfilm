@@ -67,9 +67,12 @@ export function VersionRow({ version, type, name, time, by, said, badges, small,
             <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-field)] text-[var(--text-faint)]"><Icon size={13} /></span>
             <span className="min-w-0 flex-1">
               <span className={`line-clamp-2 break-words text-[12px] font-medium leading-relaxed ${chosen ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}`} title={name}>{name}</span>
-              <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] leading-relaxed text-[var(--text-faint)]">
-                <span className="tabular-nums">{time}</span>
-                {told ? <><span aria-hidden>·</span><span className="min-w-0 break-words">{told}</span></> : null}
+              {/* each part has its dot before it, and the one that begins a line is cut off with the margin: none is left hanging */}
+              <span className="mt-1 block overflow-hidden text-[10px] leading-relaxed text-[var(--text-faint)]">
+                <span className="-ml-2.5 flex flex-wrap [&>span]:relative [&>span]:pl-2.5 [&>span]:before:absolute [&>span]:before:left-1 [&>span]:before:content-['·']">
+                  <span className="tabular-nums">{time}</span>
+                  {told ? <span className="min-w-0 break-words">{told}</span> : null}
+                </span>
               </span>
               {mark ? <span className="mt-1.5 flex gap-1">{mark}</span> : null}
             </span>
@@ -80,20 +83,20 @@ export function VersionRow({ version, type, name, time, by, said, badges, small,
   );
 }
 
-/** A file a version changed; `back`: puts it back as it was there, on its own. */
-export function FileRow({ file, state, back }: { file: Change; state: string; back?: { label: string; disabled: boolean; run: () => void } }) {
+/** A file a version changed; `back`: puts it back as it was there, on its own. `called`: said in place of its name, for one line that is several. */
+export function FileRow({ file, called, state, back }: { file: Change; called?: string; state: string; back?: { label: string; disabled: boolean; run: () => void } }) {
   const slash = file.path.lastIndexOf('/');
-  const name = file.path.slice(slash + 1),
-    dir = file.path.slice(0, Math.max(0, slash));
+  const name = called ?? file.path.slice(slash + 1),
+    dir = called ? '' : file.path.slice(0, Math.max(0, slash));
   const color = { added: 'var(--ok)', modified: 'var(--text-muted)', deleted: 'var(--err)' }[file.change];
   return (
-    <li className="group flex min-h-8 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--bg-hover)]" title={file.path}>
+    <li className="group flex min-h-8 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--bg-hover)]" title={called ?? file.path}>
       <File size={13} className="shrink-0 text-[var(--text-faint)]" />
       <span className={`min-w-0 shrink truncate text-[12px] text-[var(--text-muted)] ${file.change === 'deleted' ? 'line-through' : ''}`}>{name}</span>
       {dir ? <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-faint)]">{dir}</span> : <span className="flex-1" />}
       {back ? (
         <Tooltip label={back.label}>
-          <button type="button" disabled={back.disabled} onClick={back.run} aria-label={`${back.label}: ${file.path}`}
+          <button type="button" disabled={back.disabled} onClick={back.run} aria-label={`${back.label}: ${called ?? file.path}`}
             className="shrink-0 rounded p-1 text-[var(--text-muted)] opacity-0 outline-none transition hover:bg-[var(--bg-raised)] hover:text-[var(--text)] focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--text)]/30 disabled:pointer-events-none group-hover:opacity-100">
             <RotateCcw size={12} />
           </button>
@@ -126,6 +129,7 @@ export function Ask({
   input,
   actions,
   careful = false,
+  wide = false,
   onCancel,
   children,
 }: {
@@ -139,6 +143,8 @@ export function Ask({
     onClick: () => void;
   }>;
   careful?: boolean;
+  /** Room for two videos beside each other. */
+  wide?: boolean;
   onCancel: () => void;
   /** What is chosen among, between the words and the buttons. */
   children?: React.ReactNode;
@@ -187,7 +193,7 @@ export function Ask({
       <div
         ref={root}
         tabIndex={-1}
-        className="w-full max-w-[440px] rounded-[12px] shadow-[var(--dialog-shadow)] outline-none"
+        className={`w-full rounded-[12px] shadow-[var(--dialog-shadow)] outline-none ${wide ? 'max-w-[860px]' : 'max-w-[440px]'}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

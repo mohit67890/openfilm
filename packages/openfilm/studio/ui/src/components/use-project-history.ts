@@ -23,6 +23,9 @@ import { formatBytes } from '@/lib/project-sources';
 /** How many versions the list asks for at a time. */
 const PAGE = 50;
 
+/** The shared film is looked at again this often while the page is shown, and no sooner than this after the last time. */
+const LOOK_EVERY_MS = 3 * 60_000, LOOK_AGAIN_MS = 60_000;
+
 /** Whether going back was refused because what the project holds could not be kept first: going on without is the person's to say. */
 export const cannotKeep = (result: Refused) => result.code === 'room' && result.body?.keeping === true;
 
@@ -119,6 +122,23 @@ export function useProjectHistory(projectId: string, {
     void refresh();
   }, [refresh]);
 
+  /* the others' versions are looked for while the film is open, so the person hears of them with this window closed */
+  const isShared = !!sharing;
+  React.useEffect(() => {
+    if (!isShared) return;
+    let last = 0;
+    const look = () => {
+      if (document.hidden || inFlight.current || Date.now() - last < LOOK_AGAIN_MS) return;
+      last = Date.now();
+      void lookSharing();
+    };
+    look();
+    const timer = setInterval(look, LOOK_EVERY_MS);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => { clearInterval(timer); window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); };
+  }, [isShared, lookSharing]);
+
   /* how far an action is, as the server says while it runs; the history event at its end clears it */
   React.useEffect(() => {
     setProgress(null);
@@ -170,7 +190,7 @@ export function useProjectHistory(projectId: string, {
     sharingTrouble,
     lookSharing,
     share: (url) => act('share', async () => { const r = await historyApi.share(projectId, url); if (r.ok) setSharingTrouble(null); return r; }),
-    sync: (how) => change('sync', async () => { const r = await historyApi.sync(projectId, how); if (r.ok) setSharingTrouble(null); return r; }),
+    sync: (how) => change('sync', async () => { const r = await historyApi.sync(projectId, how); if (r.ok) setSharingTrouble(null); return r; }, (r) => r.code === 'signed-out'),
     undoSync: () => change('sync', () => historyApi.undoSync(projectId)),
   };
 }

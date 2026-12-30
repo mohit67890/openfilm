@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   autoFailedText, changeParts, counted, daysLeft, fileNames, filterHistoryVersions, HISTORY_VERSION_TYPES, historyApi, historyErrorKey, historyErrorText,
-  historyMoved, historyProgressOf, historyVersionType, isAutomatic, listed, normalizeHistory, notSent, sentences, versionLabel,
+  historyMoved, historyProgressOf, historyVersionType, isAutomatic, isStudioFile, listed, normalizeHistory, notSent, sentences, versionLabel, worthALine,
   type Summary, type Version,
 } from './project-history.ts';
 import { LANGUAGES } from '../i18n/index.ts';
@@ -54,6 +54,10 @@ test('a version is called by its message, else by what it is', () => {
   assert.deepEqual(versionLabel(version({ kind: 'saved' }), all), { key: 'versions.kindSaved' });
   assert.equal(isAutomatic(auto), true);
   assert.equal(isAutomatic(named), false);
+  /* what only put two people's work together has no line, but as the one in use, or once named */
+  const joined = version({ commit: 'j', kind: 'joined' });
+  assert.deepEqual([worthALine(joined, 'a'), worthALine(joined, 'j'), worthALine({ ...joined, name: 'Friday' }, 'a'), worthALine(auto, 'a')], [false, true, true, true]);
+  assert.deepEqual(['.openfilm/one.json', 'inner/one/.openfilm/two.json', 'notes/openfilm/plan.md', 'notes.md'].map(isStudioFile), [true, true, false, false]);
 });
 
 test('what changed is told in the film\'s terms, else by the files', () => {

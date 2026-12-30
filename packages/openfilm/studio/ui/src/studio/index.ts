@@ -530,6 +530,6 @@ export { PLAIN } from '@/lib/plain-picture';
 export { formatDuration } from '@/lib/duration';
 export type { VersionPreview } from '@/lib/project-history';
 /** A version of the project as its history shows it: its read-only folder and what the plugins show of it. */
-export const historyPreview = (id: string, commit: string) => historyApi.preview(id, commit);
+export const historyPreview = (id: string, commit: string, part?: string) => historyApi.preview(id, commit, part);
 export type { ProjectRead, SavedGroupClip, Project as ProjectRecord } from '@/api';
 export type { Language } from '@/i18n';

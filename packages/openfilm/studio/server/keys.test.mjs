@@ -283,6 +283,10 @@ test("what is the person's own say: their security and their money", () => {
   assert.equal(personsSay(['get', 'asks', 'ask-1'], 'POST'), true);
   assert.equal(personsSay(['get'], 'POST'), false);
   assert.equal(personsSay(['get', 'quote'], 'POST'), false);
+  /* who sees a film that is not public */
+  assert.equal(personsSay(['github', 'sign-in'], 'POST'), true);
+  for (const what of ['sharing', 'people']) assert.equal(personsSay(['projects', 'p1', 'history', what], 'POST'), true, what);
+  assert.equal(personsSay(['projects', 'p1', 'history', 'sync'], 'POST'), false);
   /* the code and instructions that run here */
   assert.equal(personsSay(['plugins', 'sound'], 'PUT'), true);
   for (const what of ['installed', 'update', 'replace', 'rollback', 'auto-update', 'on', 'writes', 'runs', 'allow']) assert.equal(personsSay(['skills', 'x', what], what === 'update' || what === 'replace' || what === 'rollback' ? 'POST' : 'PUT'), true, what);
